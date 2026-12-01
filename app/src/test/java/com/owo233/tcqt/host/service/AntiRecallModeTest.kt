@@ -54,7 +54,7 @@ class AntiRecallModeTest {
     }
 
     @Test
-    fun installedJavaCallbacksStopAfterSelectingNativeOrDisabling() = withSettings {
+    fun bothEnginesKeepDeliveryActiveButOnlyJavaInstallsThePushParser() = withSettings {
         val callbacks = mutableMapOf<Member, (HookParam) -> Unit>()
         val engineField = HookEngineManager::class.java.getDeclaredField("engine")
         val previousEngine = engineField.get(null)
@@ -70,15 +70,24 @@ class AntiRecallModeTest {
             IKernelService::class.java.classLoader, arrayOf(IKernelService::class.java)
         ) { _, _, _ -> Session() } as IKernelService
         try {
+            TCQTSetting.setBoolean("msg_anti_recall", false)
+            NTServiceFetcher.onFetch(service)
+            assertTrue(callbacks.isEmpty())
+
             TCQTSetting.setBoolean("msg_anti_recall", true)
             TCQTSetting.setInt("msg_anti_recall.mode", AntiRecallConfig.NATIVE_MODE)
             NTServiceFetcher.onFetch(service)
-            assertTrue(callbacks.isEmpty(), "Native must not install MSF or background hooks")
+            assertEquals(1, callbacks.size, "Native needs the delivery guard without an MSF parser")
+            val background = callbacks.keys.single { it.name == "switchToBackGround" }
+            val nativeBackground = Param(background, emptyArray())
+            callbacks.getValue(background)(nativeBackground)
+            assertEquals(null, nativeBackground.result)
+            NTServiceFetcher.onFetch(service)
+            assertEquals(1, callbacks.size, "Repeated service initialization must not duplicate hooks")
 
             TCQTSetting.setInt("msg_anti_recall.mode", AntiRecallConfig.JAVA_MODE)
             NTServiceFetcher.onFetch(service)
             assertEquals(2, callbacks.size)
-            val background = callbacks.keys.single { it.name == "switchToBackGround" }
             val push = callbacks.keys.single { it.name == "onMsfPush" }
             val javaBackground = Param(background, emptyArray())
             callbacks.getValue(background)(javaBackground)
@@ -92,7 +101,7 @@ class AntiRecallModeTest {
                 }
                 val idleBackground = Param(background, emptyArray())
                 callbacks.getValue(background)(idleBackground)
-                assertEquals("original", idleBackground.result)
+                assertEquals(if (state == 0) null else "original", idleBackground.result)
                 for (cmd in listOf(
                     "trpc.msg.register_proxy.RegisterProxy.InfoSyncPush",
                     "trpc.msg.olpush.OlPushService.MsgPush",

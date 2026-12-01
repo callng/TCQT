@@ -18,7 +18,7 @@ object NTServiceFetcher {
     fun onFetch(service: IKernelService) {
         this.iKernelService = service // initService钩子会被多次调用，允许它重新赋值
 
-        if (!AntiRecallConfig.isJavaEnabled()) return
+        if (!AntiRecallConfig.isEnabled()) return
 
         val sessionClass = try {
             service.wrapperSession.javaClass
@@ -27,7 +27,18 @@ object NTServiceFetcher {
             return
         }
 
-        msgPushHook(sessionClass)
+        // Native recall hooks protect stored records, but QQ's background/silent
+        // mode can withhold the original message from the local database entirely.
+        // Keep message delivery active for both engines without changing Activity lifecycle.
+        installHook(sessionClass, HookInstallationRegistry.Hook.BACKGROUND) {
+            sessionClass.hookMethodBefore("switchToBackGround") {
+                if (AntiRecallConfig.isEnabled()) {
+                    it.result = null
+                }
+            }
+        }
+
+        if (AntiRecallConfig.isJavaEnabled()) msgPushHook(sessionClass)
     }
 
     private fun msgPushHook(sessionClass: Class<*>) {
@@ -45,12 +56,6 @@ object NTServiceFetcher {
                     LogUtils.xposedNoFilter.i("AntiRecall push callback active: $cmd")
                 }
                 action(cmd, buffer, param)
-            }
-        }
-
-        installHook(sessionClass, HookInstallationRegistry.Hook.BACKGROUND) {
-            sessionClass.hookMethodBefore("switchToBackGround") {
-                if (AntiRecallConfig.isJavaEnabled()) it.result = null
             }
         }
     }

@@ -19,10 +19,12 @@ internal object AntiRecallConfig {
 
     fun useNewParser(): Boolean = options().isFlagEnabled(NEW_PARSER_INDEX)
 
-    fun isNativeEnabled(): Boolean = TCQTSetting.getBoolean("msg_anti_recall") &&
+    fun isEnabled(): Boolean = TCQTSetting.getBoolean("msg_anti_recall")
+
+    fun isNativeEnabled(): Boolean = isEnabled() &&
         TCQTSetting.getInt("msg_anti_recall.mode") == NATIVE_MODE
 
-    fun isJavaEnabled(): Boolean = TCQTSetting.getBoolean("msg_anti_recall") &&
+    fun isJavaEnabled(): Boolean = isEnabled() &&
         TCQTSetting.getInt("msg_anti_recall.mode") != NATIVE_MODE
 
     fun isGrayTipEnabled(): Boolean = options().isFlagEnabled(GRAY_TIP_INDEX)

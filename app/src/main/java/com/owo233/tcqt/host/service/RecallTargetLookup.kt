@@ -21,8 +21,8 @@ internal object RecallTargetLookup {
 
     /**
      * Prefer the verified local sequence. Only fall back to the protocol sequence when the lookup
-     * could not complete: a MISSING result is proof the host never stored the original (e.g. it was
-     * delivered while the kernel was silent), so a link would point at nothing.
+     * could not complete: MISSING means the queries found no matching original (e.g. the kernel
+     * was silent). It does not prove that the message was never stored or explain its absence.
      */
     fun navigationSequence(recall: RecallPacketParser.Recall, result: Result): Long? =
         result.msgSeq?.takeIf { it > 0 }

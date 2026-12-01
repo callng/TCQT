@@ -78,9 +78,8 @@ internal class RecallPushHandler(private val decoder: RecallMetadataDecoder) : M
             if (QQInterfaces.currentUid != account) return@launchWithCatch
             target.msgSeq?.let { RecallManager.mark(chatType, recall.peerId, it) }
             if (!AntiRecallConfig.isGrayTipEnabled()) return@launchWithCatch
-            // if (AntiRecallConfig.isNativeEnabled()) logTarget(recall, target)
-            // The recall is still blocked, but a tip for a message that was never stored locally
-            // can only be an unlocatable gray bar.
+            logTarget(recall, target)
+            // No matching local original: do not add an unlocatable gray bar.
             if (target.state == RecallTargetLookup.State.MISSING) return@launchWithCatch
             LocalGrayTips.addLocalGrayTip(
                 contact,
@@ -106,8 +105,8 @@ internal class RecallPushHandler(private val decoder: RecallMetadataDecoder) : M
             val target = RecallTargetResolver.resolve(recall, contact)
             if (QQInterfaces.currentUid != account) return@launchWithCatch
             target.msgSeq?.let { RecallManager.markGroup(recall.peerId, it) }
-            // if (AntiRecallConfig.isNativeEnabled()) logTarget(recall, target)
-            // Still blocked, but no tip for a message that was never stored locally.
+            logTarget(recall, target)
+            // A completed lookup does not explain why the local original is missing.
             if (target.state == RecallTargetLookup.State.MISSING) return@launchWithCatch
 
             val targetNick = getMemberDisplayName(groupPeerId, targetUid)
