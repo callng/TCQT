@@ -5,6 +5,13 @@
 约定、标准化通知及消息记录布局保持兼容。运行时解析器据此定位未知内核，
 减少只因地址移动而逐版发布模块的需要。
 
+TIM 4.1.0.4050 使用单独的精确 Build ID profile：只挂 `ReplaceToRecallMsg` 的
+`0x1183824`，不复用 QQ 的 notify/traceless 扫描规则。该版本保存 `W5` 后检查
+`by_notify`，远端操作者与当前账号通过 X0 所指会话和 `0xc1b8b0` 查询比较；
+本地撤回、本人操作者及账号查询失败均保留原行为。此路径不读取 QQ 专用
+`MsgRecord` getter、不从 native 回调生成提醒快照。未来 TIM 内核需单独分析；
+未知 Build ID 仍按原策略拒绝安装。
+
 ## 选择和缓存
 
 1. 读取已加载 `libkernel.so` 的 GNU Build ID，优先使用 `KERNEL_PROFILES`。

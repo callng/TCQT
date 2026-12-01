@@ -257,7 +257,9 @@ struct Cache {
     uintptr_t offsets[kSites]{};
     uint32_t instructions[kSites]{};
     uintptr_t query{};
-    uint32_t query_instruction{}, checksum{};
+    uint32_t query_instruction{};
+    uint8_t session_register{}, site_mask{}, replace_handler{};
+    uint32_t checksum{};
 };
 uint32_t checksum(const Cache &cache) {
     const auto p = reinterpret_cast<const unsigned char *>(&cache);
@@ -336,7 +338,16 @@ bool scan_kernel(const dl_phdr_info &info, KernelProfile &result, const char *&e
 
 bool validate_kernel_targets(const dl_phdr_info &info, const KernelProfile &profile) {
     constexpr uint32_t loads[kSites] = {0xf8420ea8, 0xf9400028, 0xf9400028};
+    if (profile.site_mask == 0 || (profile.site_mask & ~uint8_t(0x07)) != 0 ||
+        (profile.session_register != 0 && profile.session_register != 4) ||
+        profile.replace_handler > 1 ||
+        (profile.replace_handler == 1 && profile.site_mask != 0x02))
+        return false;
     for (size_t i = 0; i < kSites; ++i) {
+        if ((profile.site_mask & (1u << i)) == 0) {
+            if (profile.offsets[i] != 0 || profile.instructions[i] != 0) return false;
+            continue;
+        }
         const uintptr_t offset = profile.offsets[i];
         if (offset < 4 || offset > UINTPTR_MAX - info.dlpi_addr || (offset & 3)) return false;
         const uintptr_t address = info.dlpi_addr + offset;
@@ -361,6 +372,9 @@ bool read_kernel_cache(const char *path, const char *id, KernelProfile &profile)
     if (!complete || cache.revision != kKernelScanRevision || std::memcmp(cache.id, id, 40) != 0 ||
         cache.checksum != checksum(cache)) return false;
     profile = {"cached", id, {}, {}, cache.query, cache.query_instruction};
+    profile.session_register = cache.session_register;
+    profile.site_mask = cache.site_mask;
+    profile.replace_handler = cache.replace_handler;
     std::copy(std::begin(cache.offsets), std::end(cache.offsets), profile.offsets);
     std::copy(std::begin(cache.instructions), std::end(cache.instructions), profile.instructions);
     return true;
@@ -374,6 +388,9 @@ bool write_kernel_cache(const char *path, const char *id, const KernelProfile &p
     std::copy(std::begin(profile.instructions), std::end(profile.instructions), cache.instructions);
     cache.query = profile.session_query;
     cache.query_instruction = profile.query_instruction;
+    cache.session_register = profile.session_register;
+    cache.site_mask = profile.site_mask;
+    cache.replace_handler = profile.replace_handler;
     cache.checksum = checksum(cache);
     const std::string temporary = std::string(path) + "." + std::to_string(getpid()) + ".tmp";
     auto file = std::fopen(temporary.c_str(), "wb");

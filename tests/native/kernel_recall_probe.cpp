@@ -47,6 +47,8 @@ int probe_pthread_create(pthread_t *thread, const pthread_attr_t *attr,
 
 extern "C" int recall_probe(void *, void *, void *, uint64_t, void *, uint64_t);
 extern "C" char recall_probe_branch;
+extern "C" int recall_probe_tim(void *, void *, void *, uint64_t, void *, uint64_t, void *);
+extern "C" char recall_probe_tim_branch;
 asm(R"(
 .text
 .align 4
@@ -67,6 +69,23 @@ recall_probe_branch:
  ldp x29,x30,[sp],#16
  ret
 .size recall_probe,.-recall_probe
+.global recall_probe_tim
+.type recall_probe_tim,%function
+recall_probe_tim:
+ stp x29,x30,[sp,#-16]!
+ mov x29,sp
+ mov x8,x6
+.global recall_probe_tim_branch
+recall_probe_tim_branch:
+ cbz x8,1f
+ mov w0,#1
+ ldp x29,x30,[sp],#16
+ ret
+1:
+ mov w0,#0
+ ldp x29,x30,[sp],#16
+ ret
+.size recall_probe_tim,.-recall_probe_tim
 )");
 
 struct Manager { uint64_t vtable{}; std::string session; };
@@ -166,12 +185,16 @@ void interceptor(void *address, DobbyRegisterContext *ctx) {
     if (mode == 0) tcqt::recall::on_notify(address, ctx);
     if (mode == 1) tcqt::recall::on_replace(address, ctx);
     if (mode == 2) tcqt::recall::on_traceless(address, ctx);
+    if (mode == 3) tcqt::recall::on_replace_incoming(address, ctx);
 }
 
 int main() {
+    setvbuf(stdout, nullptr, _IONBF, 0);
     using namespace tcqt::recall;
     const int result = DobbyInstrument(&recall_probe_branch, interceptor);
     if (result != 0) { std::printf("intercept result=%d\n", result); return 3; }
+    const int tim_result = DobbyInstrument(&recall_probe_tim_branch, interceptor);
+    if (tim_result != 0) { std::printf("TIM intercept result=%d\n", tim_result); return 3; }
     Manager manager{0, "123456789"};
     get_session_parameter = +[](const char *session, size_t length, uint32_t module,
                                 uint32_t method, const uint32_t *param, std::string *out) {
@@ -207,7 +230,11 @@ int main() {
     }
     std::memset(notes.id, 0, sizeof(notes.id));
     failures += test("unknown kernel build absent from built-in table", identify_profile(&info, observed_id) == nullptr);
-    const auto &profile = KERNEL_PROFILES[std::size(KERNEL_PROFILES) - 1];
+    const auto full_profile_it = std::find_if(std::begin(KERNEL_PROFILES), std::end(KERNEL_PROFILES),
+        [](const KernelProfile &candidate) { return candidate.site_mask == 0x07; });
+    if (full_profile_it == std::end(KERNEL_PROFILES)) return 4;
+    const KernelProfile full_profile = *full_profile_it;
+    KernelProfile profile = full_profile;
     auto digit = [](char c) { return c <= '9' ? c - '0' : c - 'a' + 10; };
     for (size_t i = 0; i < 20; ++i)
         notes.id[i] = (digit(profile.build_id[i*2]) << 4) | digit(profile.build_id[i*2+1]);
@@ -217,7 +244,7 @@ int main() {
     note_phdrs[0].p_memsz = sizeof(malformed);
     info.dlpi_phdr = note_phdrs;
     info.dlpi_phnum = 2;
-    failures += test("malformed note segment does not hide later Build ID", identify_profile(&info, observed_id) == &profile);
+    failures += test("malformed note segment does not hide later Build ID", identify_profile(&info, observed_id) == &*full_profile_it);
 
     JNINativeInterface jni_functions{};
     jni_functions.GetJavaVM = fake_get_vm;
@@ -252,7 +279,8 @@ int main() {
     }
     delivery_state = DeliveryState::Running;
 
-    const size_t image_size = profile.offsets[0] + 4096;
+    size_t image_size = profile.session_query + 4096;
+    for (const auto offset : profile.offsets) image_size = std::max(image_size, offset + 4096);
     auto image = mmap(nullptr, image_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (image == MAP_FAILED) return 4;
     info.dlpi_addr = reinterpret_cast<uintptr_t>(image);
@@ -272,16 +300,22 @@ int main() {
         fail_index = no_patch_index = -1;
         fail_rollback = false;
         instrument_calls = destroy_calls = 0;
+        std::fill(std::begin(stubs), std::end(stubs), nullptr);
         const uint32_t loads[kSites] = {0xf8420ea8, 0xf9400028, 0xf9400028};
         for (size_t i = 0; i < kSites; ++i) {
+            if ((profile.site_mask & (1u << i)) == 0) {
+                mock_sites[i] = nullptr;
+                continue;
+            }
             mock_sites[i] = reinterpret_cast<uint32_t *>(info.dlpi_addr + profile.offsets[i]);
             mock_original[i] = profile.instructions[i];
             *mock_sites[i] = mock_original[i];
             mock_sites[i][-1] = loads[i];
         }
-        mock_sites[1][2] = 0x2a0503f5;
-        mock_sites[2][1] = 0x39430449;
-        *reinterpret_cast<uint32_t *>(info.dlpi_addr + profile.session_query) = profile.query_instruction;
+        if (mock_sites[1] != nullptr) mock_sites[1][2] = 0x2a0503f5;
+        if (mock_sites[2] != nullptr) mock_sites[2][1] = 0x39430449;
+        if (profile.session_query != 0)
+            *reinterpret_cast<uint32_t *>(info.dlpi_addr + profile.session_query) = profile.query_instruction;
     };
     mock_install = true;
     reset_install();
@@ -375,9 +409,71 @@ int main() {
     failures += test("unknown incompatible kernel stops before any instrumentation",
         kernel_state == KernelState::Failed && instrument_calls == 0 && !active.load() &&
         delivery_state == DeliveryState::Stopped);
+    const auto tim_profile = std::find_if(std::begin(KERNEL_PROFILES), std::end(KERNEL_PROFILES),
+        [](const KernelProfile &candidate) { return candidate.replace_handler == 1; });
+    if (tim_profile == std::end(KERNEL_PROFILES)) return 5;
+    profile = *tim_profile;
+    for (size_t i = 0; i < 20; ++i)
+        notes.id[i] = (digit(profile.build_id[i*2]) << 4) | digit(profile.build_id[i*2+1]);
+    reset_install();
+    install_kernel(&info);
+    failures += test("TIM profile installs only the by-notify replacement site with X0 session",
+        kernel_state == KernelState::Installed && active.load() && instrument_calls == 1 &&
+        stubs[0] == nullptr && stubs[1] == mock_sites[1] && stubs[2] == nullptr && session_register == 0);
+    const auto tim_query = get_session_parameter;
+    get_session_parameter = +[](const char *session, size_t length, uint32_t module,
+                                 uint32_t method, const uint32_t *param, std::string *out) {
+        if (std::string_view(session, length) != "123456789" || module != 0x10 ||
+            method != 1 || *param != 0x138b) return false;
+        *out = account;
+        return true;
+    };
+    uintptr_t tim_vtable[21]{};
+    tim_vtable[0] = reinterpret_cast<uintptr_t>(+[](void *) -> uint64_t { return 987; });
+    tim_vtable[1] = reinterpret_cast<uintptr_t>(+[](void *p) -> uint8_t { return static_cast<Record *>(p)->chat; });
+    tim_vtable[3] = reinterpret_cast<uintptr_t>(+[](void *) -> uint64_t { return 123; });
+    tim_vtable[8] = reinterpret_cast<uintptr_t>(probe_sender_getter);
+    // TIM 4.1.0's native MsgRecord uses slot 19 (0x98) for getPeerUid.
+    tim_vtable[19] = reinterpret_cast<uintptr_t>(probe_peer_getter);
+    Record tim_record{tim_vtable, 2, "987654321", "u_sender_with_long_native_string"};
+    mode = 3;
+    notify.op = "u_remote_operator";
+    const auto reminder_count = events.size();
+    failures += test("TIM remote recall is blocked using X0 session and W5 by-notify flag",
+        recall_probe_tim(&manager, &tim_record, &notify.op, 0, &manager, 1, &tim_record) == 0 &&
+        events.size() == reminder_count + 1);
+    const bool has_tim_event = events.size() == reminder_count + 1;
+    failures += test("TIM blocked recall publishes message identity for both reminders",
+        has_tim_event && events.back().account == account && events.back().chat_type == 2 &&
+        events.back().peer == "987654321" && events.back().seq == 123 && events.back().id == 987 &&
+        events.back().sender == "u_sender_with_long_native_string" &&
+        events.back().operator_uid == "u_remote_operator");
+    events.clear();
+    tim_record.chat = 1;
+    tim_record.peer = "u_peer_with_long_native_string";
+    failures += test("TIM C2C recall publishes its peer and sequence",
+        recall_probe_tim(&manager, &tim_record, &notify.op, 0, &manager, 1, &tim_record) == 0 &&
+        events.size() == 1 && events.back().chat_type == 1 &&
+        events.back().peer == tim_record.peer && events.back().seq == 123);
+    events.clear();
+    notify.op = account;
+    failures += test("TIM self-operated recall is left unchanged",
+        recall_probe_tim(&manager, &tim_record, &notify.op, 0, &manager, 1, &tim_record) == 1 && events.empty());
+    notify.op = "u_remote_operator";
+    failures += test("TIM locally initiated replacement is left unchanged",
+        recall_probe_tim(&manager, &tim_record, &notify.op, 0, &manager, 0, &tim_record) == 1 && events.empty());
+    get_session_parameter = +[](const char *, size_t, uint32_t, uint32_t, const uint32_t *, std::string *) {
+        return false;
+    };
+    failures += test("TIM failed UID lookup leaves replacement unchanged",
+        recall_probe_tim(&manager, &tim_record, &notify.op, 0, &manager, 1, &tim_record) == 1 && events.empty());
+    get_session_parameter = tim_query;
     notes = note_id;
+    profile = full_profile;
+    session_register = 0;
     cache_path.clear();
     delivery_state = DeliveryState::Running;
+    mode = 0;
     munmap(image, image_size);
     mock_install = false;
     prepared = false;
@@ -443,6 +539,7 @@ int main() {
     failures += test("own traceless recall allowed", recall_probe(&manager, nullptr, &notify, 0, &record, 1) == 1);
     failures += test("original null branch unchanged", recall_probe(&manager, nullptr, &notify, 0, nullptr, 1) == 0);
     DobbyDestroy(&recall_probe_branch);
+    DobbyDestroy(&recall_probe_tim_branch);
     failures += test("original code restored", recall_probe(&manager, &notify, nullptr, 0, &notify, 1) == 1);
     get_session_parameter = +[](const char *, size_t, uint32_t, uint32_t, const uint32_t *, std::string *out) {
         *out = "unusable_partial_output";

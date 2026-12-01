@@ -13,6 +13,7 @@
 
 int main(int argc, char **argv) {
     if (argc != 2 && argc != 3) return 2;
+    const bool profile_mode = argc == 3 && std::strcmp(argv[2], "--profile") == 0;
     const int fd = open(argv[1], O_RDONLY);
     struct stat st{};
     if (fd < 0 || fstat(fd, &st) != 0) return 3;
@@ -37,11 +38,28 @@ int main(int argc, char **argv) {
     const auto start = std::chrono::steady_clock::now();
     tcqt::recall::KernelProfile profile{};
     const char *error{};
-    const bool ok = tcqt::recall::scan_kernel(info, profile, error) &&
-                    tcqt::recall::validate_kernel_targets(info, profile);
+    bool ok{};
+    if (profile_mode) {
+        char id[41]{};
+        ok = tcqt::recall::read_kernel_build_id(info, id);
+        if (ok) for (const auto &candidate : tcqt::recall::KERNEL_PROFILES) {
+            if (std::strcmp(id, candidate.build_id) == 0) {
+                profile = candidate;
+                break;
+            }
+        }
+        ok = ok && profile.build_id != nullptr &&
+            tcqt::recall::validate_kernel_targets(info, profile);
+    } else {
+        ok = tcqt::recall::scan_kernel(info, profile, error) &&
+             tcqt::recall::validate_kernel_targets(info, profile);
+    }
     const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::steady_clock::now() - start).count();
-    if (ok) std::printf("%zx %zx %zx %x %x %x %zx %x %lld\n", profile.offsets[0],
+    if (ok && profile_mode)
+        std::printf("PROFILE %s mask=%x session_register=%u handler=%u\n",
+                    profile.version, profile.site_mask, profile.session_register, profile.replace_handler);
+    else if (ok) std::printf("%zx %zx %zx %x %x %x %zx %x %lld\n", profile.offsets[0],
         profile.offsets[1], profile.offsets[2], profile.instructions[0], profile.instructions[1],
         profile.instructions[2], profile.session_query, profile.query_instruction, static_cast<long long>(us));
     else std::printf("FAIL %s\n", error ? error : "target validation");
@@ -58,6 +76,7 @@ int main(int argc, char **argv) {
         };
         char id[41]{};
         test("loaded ELF Build ID readable", read_kernel_build_id(info, id));
+        test("empty hook mask rejected", [&] { auto invalid = profile; invalid.site_mask = 0; return !validate_kernel_targets(info, invalid); }());
         auto word = reinterpret_cast<uint32_t *>(image + profile.offsets[1] + 8);
         const auto saved = *word;
         *word = 0x2a0403f5; // MOV W21,W4, incompatible by_notify parameter.
@@ -114,7 +133,9 @@ int main(int argc, char **argv) {
             test("native cache round trip", write_kernel_cache(temporary.c_str(), id, profile) &&
                 read_kernel_cache(temporary.c_str(), id, cached) && validate_kernel_targets(info, cached) &&
                 std::equal(std::begin(profile.offsets), std::end(profile.offsets), cached.offsets) &&
-                profile.session_query == cached.session_query);
+                profile.session_query == cached.session_query && profile.site_mask == cached.site_mask &&
+                profile.session_register == cached.session_register &&
+                profile.replace_handler == cached.replace_handler);
             char other_id[41];
             std::memset(other_id, '0', 40);
             other_id[40] = 0;

@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "scope": "QQ arm64 APKs present in D:/QQAPK, 9.2.30 through 9.3.90",
-  "validation": "All listed kernels: static ARM64/ELF verification. QQ 9.3.85 / Android 17 / LSPosed: native friend/group events and gray tips observed. Later upper-marker screenshot was taken after Java mode became active; Native upper reminders require confirmation. Temporary sessions, older hosts and Zygisk require host regression.",
+  "scope": "QQ arm64 APKs present in D:/QQAPK, 9.2.30 through 9.3.90; TIM 4.1.0.4050 single-site native profile",
+  "validation": "QQ kernels: static ARM64/ELF verification. QQ 9.3.85 / Android 17 / LSPosed: native friend/group events and gray tips observed. TIM 4.1.0.4050: static replacement-site, by-notify register, session-query and Build ID verification; runtime recall verification pending.",
   "kernels": [
     {
       "apk": "9.2.30_b19fc44e0cae059f.apk",
@@ -2159,6 +2159,35 @@
         ],
         "session_query": "0x17f85f4",
         "query_instruction": "0xd10243ff"
+      }
+    }
+  ],
+  "additional_kernels": [
+    {
+      "apk": "tim_4.1.0.4050.apk",
+      "version": "TIM 4.1.0.4050",
+      "build_id": "4ecced12906311d22bce6abacd5fe12304ae944b",
+      "sha256": "20352cf89a8484f91cdc4cd446cfaf16576f68799fa1cb6295ebfd71a9acff13",
+      "profile": {
+        "sites": [
+          {
+            "offset": "0x0",
+            "instruction": "0x0"
+          },
+          {
+            "offset": "0x1183824",
+            "instruction": "0xb4004aa8"
+          },
+          {
+            "offset": "0x0",
+            "instruction": "0x0"
+          }
+        ],
+        "session_query": "0xc1b8b0",
+        "query_instruction": "0xd10243ff",
+        "session_register": 0,
+        "site_mask": "0x02",
+        "replace_handler": 1
       }
     }
   ]

@@ -4,7 +4,7 @@
 
 namespace tcqt::recall {
 // Resolver rule changes invalidate the native cache, independently of QQ versions.
-constexpr uint32_t kKernelScanRevision = 1;
+constexpr uint32_t kKernelScanRevision = 2;
 bool read_kernel_build_id(const dl_phdr_info &info, char (&id)[41]);
 bool scan_kernel(const dl_phdr_info &info, KernelProfile &result, const char *&error);
 bool validate_kernel_targets(const dl_phdr_info &info, const KernelProfile &profile);

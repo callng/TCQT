@@ -51,6 +51,7 @@ void *stubs[kSites]{};
 std::string cache_path;
 char kernel_id[41]{};
 KernelProfile dynamic_profile{}; // Stable storage for scan/cache targets after installation.
+size_t session_register{};
 using GetSessionParameter = bool (*)(const char *, size_t, uint32_t, uint32_t,
                                     const uint32_t *, std::string *);
 GetSessionParameter get_session_parameter{};
@@ -84,10 +85,10 @@ bool other_recall(std::string_view account, std::string_view op, uint8_t chat) {
     return supported_chat(chat) && !account.empty() && !op.empty() && account != op;
 }
 
-std::string current_uid(uintptr_t manager) {
-    // manager+8 is the kernel session ID, not the UID. Match the C2C worker's
+std::string current_uid(uintptr_t session_owner) {
+    // session_owner+8 is the kernel session ID, not the UID. Match the C2C worker's
     // native session query (module 0x10, method 1, parameter 5003).
-    const auto session = string_at(manager + 8);
+    const auto session = string_at(session_owner + 8);
     const uint32_t parameter = 0x138b;
     std::string uid;
     if (!get_session_parameter(session.data(), session.size(), 0x10, 1, &parameter, &uid))
@@ -140,9 +141,9 @@ void stop_delivery() {
 
 void on_notify(void *, DobbyRegisterContext *ctx) {
     if (!active.load(std::memory_order_acquire) || ctx->general.x[8] == 0) return;
-    const auto manager = ctx->general.x[0], notify = ctx->general.x[1];
-    if (manager == 0 || notify == 0) return;
-    auto account = current_uid(manager);
+    const auto session_owner = ctx->general.x[session_register], notify = ctx->general.x[1];
+    if (session_owner == 0 || notify == 0) return;
+    auto account = current_uid(session_owner);
     auto op = string_at(notify + 0x80);
     auto chat = value_at<uint8_t>(notify + 0x18);
     if (!other_recall(account, op, chat)) return;
@@ -170,13 +171,14 @@ std::string record_string(uintptr_t record, size_t slot) {
     return reinterpret_cast<StringGetter>(fn)(reinterpret_cast<void *>(record));
 }
 
-Event record_event(std::string account, uintptr_t record, std::string_view op) {
+Event record_event(std::string account, uintptr_t record, std::string_view op,
+                   size_t peer_slot = 0xa0) {
     Event e;
     e.account = std::move(account);
     e.chat_type = record_get<uint8_t>(record, 0x08);
     e.id = record_get<uint64_t>(record, 0x00);
     e.seq = record_get<uint64_t>(record, 0x18);
-    e.peer = record_string(record, 0xa0);
+    e.peer = record_string(record, peer_slot);
     e.sender = record_string(record, 0x40);
     e.operator_uid = op;
     return e;
@@ -188,22 +190,40 @@ void on_replace(void *, DobbyRegisterContext *ctx) {
     // Installation also checks the following MOV W21,W5 instruction.
     if (!active.load(std::memory_order_acquire) || ctx->general.x[8] == 0 ||
         (ctx->general.x[5] & 1) == 0) return; // OnRecallMsgs (locally requested): by_notify=0.
-    const auto manager = ctx->general.x[0], record = ctx->general.x[8];
-    if (manager == 0 || ctx->general.x[2] == 0) return;
+    const auto session_owner = ctx->general.x[session_register], record = ctx->general.x[8];
+    if (session_owner == 0 || ctx->general.x[2] == 0) return;
     auto op = string_at(ctx->general.x[2]);
-    auto account = current_uid(manager);
+    auto account = current_uid(session_owner);
     if (!other_recall(account, op, record_get<uint8_t>(record, 0x08))) return;
     ctx->general.x[8] = 0;
     publish(record_event(std::move(account), record, op));
 }
 
+void on_replace_incoming(void *, DobbyRegisterContext *ctx) {
+    if (!active.load(std::memory_order_acquire) || ctx->general.x[8] == 0 ||
+        (ctx->general.x[5] & 1) == 0 || ctx->general.x[2] == 0) return;
+    const auto session_owner = ctx->general.x[session_register];
+    if (session_owner == 0) return;
+    const auto account = current_uid(session_owner);
+    const auto op = string_at(ctx->general.x[2]);
+    if (account.empty() || op.empty() || account == op) return;
+    // TIM routes server notifications through this replacement handler. Keep
+    // its recall block independent from the asynchronous reminder delivery.
+    const auto record = ctx->general.x[8];
+    ctx->general.x[8] = 0;
+    // TIM 4.1.0's MsgRecord vtable puts getPeerUid at slot 19 (0x98). The
+    // QQ builds keep it at slot 20 (0xa0); calling slot 20 as a std::string
+    // getter returns an invalid protobuf string and drops both reminders.
+    publish(record_event(account, record, op, 0x98));
+}
+
 void on_traceless(void *, DobbyRegisterContext *ctx) {
     if (!active.load(std::memory_order_acquire) || ctx->general.x[8] == 0) return;
-    const auto manager = ctx->general.x[0], notify = ctx->general.x[2];
-    if (manager == 0 || notify == 0) return;
+    const auto session_owner = ctx->general.x[session_register], notify = ctx->general.x[2];
+    if (session_owner == 0 || notify == 0) return;
     if (value_at<uint8_t>(notify + 0xc1) == 0) return; // Original traceless eligibility branch.
     auto op = string_at(notify + 0x80);
-    auto account = current_uid(manager);
+    auto account = current_uid(session_owner);
     if (!other_recall(account, op,
                       value_at<uint8_t>(notify + 0x18))) return;
     const auto record = ctx->general.x[8];
@@ -354,9 +374,13 @@ void install_kernel(const dl_phdr_info *info) {
         dynamic_profile.build_id = kernel_id;
         profile = &dynamic_profile;
     }
-    constexpr dobby_instrument_callback_t callbacks[kSites] = {on_notify, on_replace, on_traceless};
-    get_session_parameter = reinterpret_cast<GetSessionParameter>(info->dlpi_addr + profile->session_query);
+    dobby_instrument_callback_t callbacks[kSites] = {on_notify, on_replace, on_traceless};
+    if (profile->replace_handler == 1) callbacks[1] = on_replace_incoming;
+    session_register = profile->session_register;
+    get_session_parameter = profile->session_query == 0 ? nullptr :
+        reinterpret_cast<GetSessionParameter>(info->dlpi_addr + profile->session_query);
     for (size_t i = 0; i < kSites; ++i) {
+        if ((profile->site_mask & (1u << i)) == 0) continue;
         stubs[i] = reinterpret_cast<void *>(info->dlpi_addr + profile->offsets[i]);
         const int result = DobbyInstrument(stubs[i], callbacks[i]);
         const bool patched = result == 0 &&
@@ -369,6 +393,7 @@ void install_kernel(const dl_phdr_info *info) {
             // Check restoration as well as its return code; never retry.
             for (size_t j = i + (result == 0); j > 0; --j) {
                 const auto index = j - 1;
+                if (stubs[index] == nullptr) continue;
                 const int rollback = DobbyDestroy(stubs[index]);
                 if (rollback != 0 || value_at<uint32_t>(info->dlpi_addr + profile->offsets[index]) !=
                                      profile->instructions[index])
@@ -382,8 +407,9 @@ void install_kernel(const dl_phdr_info *info) {
     active.store(true, std::memory_order_release);
     if (discovered && !cache_path.empty() && !write_kernel_cache(cache_path.c_str(), kernel_id, *profile))
         __android_log_print(ANDROID_LOG_WARN, TAG, "kernel cache write failed; installed hooks remain active");
-    __android_log_print(ANDROID_LOG_INFO, TAG, "kernel instruction hooks active: source=%s profile=%s build_id=%s notify/replace/traceless",
-                        source, profile->version, kernel_id);
+    __android_log_print(ANDROID_LOG_INFO, TAG,
+                        "kernel instruction hooks active: source=%s profile=%s build_id=%s site_mask=%x session=x%zu",
+                        source, profile->version, kernel_id, profile->site_mask, session_register);
 }
 
 int enumerate(struct dl_phdr_info *info, size_t, void *) { install_kernel(info); return 0; }

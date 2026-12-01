@@ -21,7 +21,7 @@ import mqq.app.MobileQQ
 object MsgAntiRecall : Feature(
     key = "msg_anti_recall",
     name = "消息防撤回",
-    desc = "阻止消息被撤回后删除，需要保活进程，Native拦截方式并不适配所有QQ版本且不适于用TIM，无效则改用Java拦截方式。",
+    desc = "阻止消息被撤回后删除，需要保活进程，Native拦截方式可能并不适配所有版本，无效则改用Java拦截方式。",
     uiOrder = 1,
 ), OnAIOViewUpdate {
 
