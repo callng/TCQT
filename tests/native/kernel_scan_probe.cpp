@@ -82,15 +82,65 @@ int main(int argc, char **argv) {
         *word = 0x2a0403f5; // MOV W21,W4, incompatible by_notify parameter.
         test("changed W5 convention rejected", !resolve());
         *word = saved;
-        constexpr uint32_t construction[] = {0xa902abe9, 0x91020118, 0x91008109, 0x9102a108};
         const auto words = reinterpret_cast<uint32_t *>(image);
         const auto end = words + size / 4;
-        auto layout = std::search(words, end, std::begin(construction), std::end(construction));
+        uint32_t *layout = end, *query = end;
+        for (auto p = words; p + 32 < end; ++p) {
+            if ((*p & 0xffc003ff) != 0x910003e8 ||
+                p[1] != 0x9101210a || p[2] != 0x91018109) continue;
+            auto q = std::find(p + 3, p + 32, 0x52827168);
+            if (q == p + 32) continue;
+            layout = p;
+            query = q;
+            break;
+        }
         test("notify constructor fixture found", layout != end);
         if (layout != end) {
-            layout[1] = 0x91024118; // operator offset changes from +80 to +90.
-            test("changed operator layout rejected", !resolve());
-            layout[1] = construction[1];
+            const auto base = (*layout >> 10) & 4095;
+            const uint32_t fields[] = {0x9101210a, 0x91018109, 0x91020118,
+                                       0x91008109, 0x9102a108, 0x910022a0};
+            const char *names[] = {"changed sender layout rejected", "changed recipient layout rejected",
+                                   "changed operator layout rejected", "changed sequence pointer rejected",
+                                   "changed extra layout rejected", "changed session layout rejected"};
+            for (size_t i = 0; i < std::size(fields); ++i) {
+                auto field = std::find(layout, query, fields[i]);
+                test("constructor field fixture found", field != query);
+                if (field == query) continue;
+                *field += 0x4000; // ADD immediate +0x10, retaining its registers.
+                test(names[i], !resolve());
+                *field = fields[i];
+            }
+            const auto original_base = *layout;
+            *layout += 0x4000; // Object moved, but its scalar stores did not move.
+            test("inconsistent notify base rejected", !resolve());
+            *layout = original_base;
+            const uint32_t stores[] = {
+                0x390003f6 | ((base + 0x18) << 10),
+                0xb90003ff | (((base + 0x78) / 4) << 10),
+                0xf90003e0 | (((base + 0x20) / 8) << 10)
+            };
+            const char *store_names[] = {"changed chat type layout rejected",
+                                         "changed operator type layout rejected",
+                                         "changed sequence scalar layout rejected"};
+            auto worker_end = std::min(query + 512, end);
+            for (size_t i = 0; i < std::size(stores); ++i) {
+                auto store = std::find(query, worker_end, stores[i]);
+                test("notify store fixture found", store != worker_end);
+                if (store == worker_end) continue;
+                *store += 0x400; // Change only the encoded destination offset.
+                test(store_names[i], !resolve());
+                *store = stores[i];
+            }
+            auto reload = std::find_if(layout, query, [](uint32_t w) {
+                return (w & 0xffc003ff) == 0xf94003e8;
+            });
+            test("sequence reload fixture found", reload != query);
+            if (reload != query) {
+                const auto original = *reload;
+                *reload += 0x400;
+                test("mismatched sequence spill rejected", !resolve());
+                *reload = original;
+            }
         }
         const char anchor[] = "ReplaceToRecallMsg";
         auto text = std::search(image, image + size, std::begin(anchor), std::end(anchor));

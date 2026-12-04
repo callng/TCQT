@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "scope": "QQ arm64 APKs present in D:/QQAPK, 9.2.30 through 9.3.90; TIM 4.1.0.4050 single-site native profile",
-  "validation": "QQ kernels: static ARM64/ELF verification. QQ 9.3.85 / Android 17 / LSPosed: native friend/group events and gray tips observed. TIM 4.1.0.4050: static replacement-site, by-notify register, session-query and Build ID verification; runtime recall verification pending.",
+  "scope": "QQ arm64 APKs: D:/QQAPK 9.2.30 through 9.3.90 and D:/so/9.3.95-g1/Android_9.3.95.43945_64.apk; TIM 4.1.0.4050 single-site native profile",
+  "validation": "QQ kernels: static ARM64/ELF verification. QQ 9.3.85 / Android 17 / LSPosed: native friend/group events and gray tips observed. TIM 4.1.0.4050: static replacement-site, by-notify register, session-query and Build ID verification; runtime recall verification pending. QQ 9.3.95: Ghidra MCP and independent ARM64/ELF analysis; production runtime scanner and mutation/cache probes passed on host and Android 17 arm64; ARM64 interceptor probe failures=0. Patched module installed; QQ startup stopped at system AppLock, host activation and live recall verification pending.",
   "kernels": [
     {
       "apk": "9.2.30_b19fc44e0cae059f.apk",
@@ -2160,6 +2160,129 @@
         "session_query": "0x17f85f4",
         "query_instruction": "0xd10243ff"
       }
+    },
+    {
+      "build_id": "c9a571fbedb8ff0ae05ebd1ef89047a6bb8943a7",
+      "sha256": "0f5e4899f146748b3b344fc45699fcc1b2016de85321660f79b69ba9448eeeed",
+      "anchors": {
+        "ReplaceToRecallMsg": [
+          {
+            "xref": "0x235871c",
+            "function": "0x23583a8",
+            "end": "0x2358d14"
+          }
+        ],
+        "ReplaceToTracelessRecallMsgByNotify": [
+          {
+            "xref": "0x235939c",
+            "function": "0x23591e8",
+            "end": "0x23595e4"
+          },
+          {
+            "xref": "0x2359560",
+            "function": "0x23591e8",
+            "end": "0x23595e4"
+          }
+        ],
+        "HandleRecallMsgNotify": [
+          {
+            "xref": "0x236ba24",
+            "function": "0x236b314",
+            "end": "0x236bb20"
+          }
+        ],
+        "HandleRecallNotifyInAndrSilence": [
+          {
+            "xref": "0x235a7dc",
+            "function": "0x235a660",
+            "end": "0x235ad88"
+          },
+          {
+            "xref": "0x235a814",
+            "function": "0x235a660",
+            "end": "0x235ad88"
+          }
+        ],
+        "OnRecallMsgNotifyWithLocalRecord": [
+          {
+            "xref": "0x235c914",
+            "function": "0x235c800",
+            "end": "0x235c9d0"
+          }
+        ],
+        "[Msg] on grp recall nfy ! frm:{} to:{}, pr:{} seq:{} rd:{} t:{} op_uid:{} op_t:{} is_off:{} trl_flag:{} is_andr_silence:{}": [
+          {
+            "xref": "0x236d764",
+            "function": "0x236d0f0",
+            "end": "0x236d8b4"
+          }
+        ]
+      },
+      "layout": {
+        "notify_stack": "0x1b8",
+        "notify_scalars": {
+          "seq": "0x20",
+          "client_seq": "0x28",
+          "random": "0x30",
+          "time": "0x40",
+          "server_id": "0x38"
+        },
+        "libcxx_string_view": "0x1612ed0",
+        "record_getter_loads": {
+          "0x0": [
+            "0x2359210",
+            "0x2368480",
+            "0x2368598",
+            "0x2368ac8",
+            "0x23693d4",
+            "0x23693e4",
+            "0x23693f4"
+          ],
+          "0x8": [
+            "0x2368748"
+          ],
+          "0x18": [
+            "0x2358494",
+            "0x23584b4",
+            "0x235856c",
+            "0x2368518"
+          ],
+          "0x40": [
+            "0x2358634",
+            "0x2358800",
+            "0x23588fc",
+            "0x2368b18",
+            "0x2369e20"
+          ],
+          "0xa0": [
+            "0x2358a4c",
+            "0x2358c2c",
+            "0x23691a4",
+            "0x2369cec"
+          ]
+        },
+        "group_worker": "0x236d0f0"
+      },
+      "profile": {
+        "sites": [
+          {
+            "offset": "0x235a694",
+            "instruction": "0xb40028a8"
+          },
+          {
+            "offset": "0x23583c4",
+            "instruction": "0xb40048a8"
+          },
+          {
+            "offset": "0x2359200",
+            "instruction": "0xb4001e28"
+          }
+        ],
+        "session_query": "0x1857cd4",
+        "query_instruction": "0xd10243ff"
+      },
+      "apk": "Android_9.3.95.43945_64.apk",
+      "resolution": "runtime scan/cache (not in KERNEL_PROFILES)"
     }
   ],
   "additional_kernels": [

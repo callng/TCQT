@@ -131,6 +131,13 @@ def analyze(data, destination):
     # seq/client_seq/random/server_id/time remain +20/+28/+30/+38/+40.
     query_index = next(index for index, i in enumerate(worker_code)
                        if i.mnemonic == 'mov' and i.op_str == 'w8, #0x138b')
+    constructors = [i for index, i in enumerate(worker_code[:query_index])
+                    if index >= query_index - 32 and i.mnemonic == 'add'
+                    and i.op_str.startswith('x8, sp, #')
+                    and [(j.mnemonic, j.op_str) for j in worker_code[index+1:index+3]] ==
+                    [('add', 'x10, x8, #0x48'), ('add', 'x9, x8, #0x60')]]
+    assert len(constructors) == 1, constructors
+    notify_stack = int(constructors[0].op_str.split('#')[1], 16)
     def scalar_destination(field):
         field_setters = [index for index, i in enumerate(worker_code)
                          if index > query_index and i.mnemonic == 'mov' and i.op_str == f'w1, #{field}']
@@ -143,8 +150,7 @@ def analyze(data, destination):
                     break
         assert hits, field
         return hits[0]
-    seq_stack = scalar_destination('0x14')
-    offsets = {name: scalar_destination(field) - seq_stack + 0x20
+    offsets = {name: scalar_destination(field) - notify_stack
                for name, field in [('seq', '0x14'), ('client_seq', '3'), ('random', '6'),
                                     ('time', '5'), ('server_id', '4')]}
     assert offsets == dict(seq=0x20, client_seq=0x28, random=0x30, time=0x40, server_id=0x38), offsets
@@ -174,7 +180,8 @@ def analyze(data, destination):
         matches = [hex(i.address) for i in getter_code if i.mnemonic == 'ldr' and i.op_str.endswith(memory)]
         assert matches, (hex(replace), hex(slot))
         getter_slots[hex(slot)] = sorted(set(matches))
-    result['layout'] = dict(notify_scalars={key: hex(value) for key, value in offsets.items()},
+    result['layout'] = dict(notify_stack=hex(notify_stack),
+                            notify_scalars={key: hex(value) for key, value in offsets.items()},
                             libcxx_string_view=hex(string_view), record_getter_loads=getter_slots,
                             group_worker=hex(anchor_function(anchors[-1])))
     result['profile'] = dict(sites=sites, session_query=hex(query),
@@ -197,7 +204,7 @@ def main():
         return tuple(int(x) for x in name.split('_')[0].split('.')[:3])
     for apk in sorted(apk_files, key=apk_version):
         version = apk_version(apk)
-        if not (9, 2, 30) <= version <= (9, 3, 90):
+        if not (9, 2, 30) <= version <= (9, 3, 95):
             continue
         destination = args.output / apk.stem
         destination.mkdir(exist_ok=True)
@@ -206,7 +213,7 @@ def main():
         if not kernel.exists():
             with zipfile.ZipFile(apk) as archive:
                 kernel.write_bytes(archive.read('lib/arm64-v8a/libkernel.so'))
-        if evidence.exists() and 'record_getter_loads' in json.loads(evidence.read_text(encoding='utf-8')).get('layout', {}):
+        if evidence.exists() and {'record_getter_loads', 'notify_stack'} <= json.loads(evidence.read_text(encoding='utf-8')).get('layout', {}).keys():
             result = json.loads(evidence.read_text(encoding='utf-8'))
         else:
             result = analyze(kernel.read_bytes(), destination)

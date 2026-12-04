@@ -14,11 +14,15 @@ def main():
     parser.add_argument('probe', type=Path)
     parser.add_argument('inventory', type=Path)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--checks', action='store_true', help='Also run layout mutations and cache checks')
     args = parser.parse_args()
     reports = []
     for entry in json.loads(args.inventory.read_text(encoding='utf-8')):
         kernel = args.inventory.parent / Path(entry['apk']).stem / 'libkernel.so'
-        run = subprocess.run([str(args.probe), str(kernel)], text=True, capture_output=True)
+        command = [str(args.probe), str(kernel)]
+        if args.checks:
+            command.append('--checks')
+        run = subprocess.run(command, text=True, capture_output=True)
         assert run.returncode == 0, (entry['apk'], run.stdout, run.stderr)
         values = run.stdout.split()
         p = entry['profile']
@@ -26,8 +30,9 @@ def main():
                     [int(s['instruction'], 16) for s in p['sites']] +
                     [int(p['session_query'], 16), int(p['query_instruction'], 16)])
         assert [int(v, 16) for v in values[:8]] == expected, (entry['apk'], values, expected)
-        reports.append(dict(apk=entry['apk'], build_id=entry['build_id'], scan_us=int(values[8])))
-        print('PASS', entry['apk'], f'{int(values[8]) / 1000:.1f} ms', flush=True)
+        checks = sum(line.startswith('PASS ') for line in run.stdout.splitlines())
+        reports.append(dict(apk=entry['apk'], build_id=entry['build_id'], scan_us=int(values[8]), checks=checks))
+        print('PASS', entry['apk'], f'{int(values[8]) / 1000:.1f} ms', f'{checks} checks', flush=True)
     if args.output:
         args.output.write_text(json.dumps(reports, indent=2) + '\n', encoding='utf-8')
     print(f'{len(reports)} APKs: all native scanner targets match static evidence')

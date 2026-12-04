@@ -156,28 +156,49 @@ bool verify_worker(const Image &image, const Function &worker, uintptr_t &query,
         if (qi != worker.code.size()) return false;
         qi = i; // MOV W8,#5003
     }
-    if (qi < 26 || qi == worker.code.size()) return false;
+    if (qi == worker.code.size()) return false;
     error = "unsupported normalized notify construction";
     // Normalized RecallNotify construction: peer at base, sender +48,
     // recipient +60, operator +80, seq +20, extra +a8; session is manager+8.
-    // Ignore the ADD X23 literal address, which follows ADRP in every corpus build.
-    constexpr uint32_t construction[] = {
-        0x9106a3e8, 0x9101210a, 0x91018109, 0x9109c3f9, 0x52800036,
-        0xa902abe9, 0x91020118, 0x91008109, 0x9102a108, 0xf9002fe9,
-        0xf90007e8, 0xf90023f5, 0xf90013f8, 0xf9402fe8, 0x6f00e400,
-        0x910022a0
+    // 9.3.95 moves the object from SP+1a8 to SP+1b8, hoists W22=1 and
+    // inlines three zero stores. Locate the constructor instead of counting
+    // backwards a fixed 24 instructions from the account query.
+    const size_t window_begin = qi > 32 ? qi - 32 : 0;
+    size_t begin = qi;
+    for (size_t i = window_begin; i + 2 < qi; ++i) {
+        if ((worker.code[i] & 0xffc003ff) != 0x910003e8 ||
+            worker.code[i + 1] != 0x9101210a || worker.code[i + 2] != 0x91018109) continue;
+        if (begin != qi) return false;
+        begin = i;
+    }
+    if (begin == qi || !has(worker.code.subspan(window_begin, qi - window_begin), 0x52800036))
+        return false; // MOV W22,#1
+    const unsigned notify_stack = (worker.code[begin] >> 10) & 4095;
+    // Mask only SP-relative allocation/spill locations, not object field offsets
+    // or registers. The sequence pointer must be reloaded from its own spill.
+    constexpr uint32_t construction[][2] = {
+        {0x910003e8, 0xffc003ff}, {0x9101210a, 0xffffffff}, {0x91018109, 0xffffffff},
+        {0xa9002be9, 0xffc07fff}, {0x91020118, 0xffffffff}, {0x91008109, 0xffffffff},
+        {0x9102a108, 0xffffffff}, {0xf90003e9, 0xffc003ff}, {0xf90003e8, 0xffc003ff},
+        {0xf90003f5, 0xffc003ff}, {0xf90003f8, 0xffc003ff}, {0xf94003e8, 0xffc003ff},
+        {0x6f00e400, 0xffffffff}, {0x910022a0, 0xffffffff}
     };
     std::vector<uint32_t> setup;
-    for (size_t i = qi - 24; i < qi; ++i) {
+    for (size_t i = begin; i < qi; ++i) {
         const auto w = worker.code[i];
         if (is_call(w) || (w & 0x9f000000) == 0x90000000 ||
-            (w & 0xffc003ff) == 0x910002f7) continue; // ADD X23,X23,#literal
+            (w & 0xffc003ff) == 0x910002f7 || // ADD X23,X23,#literal
+            (w & 0xffc003ff) == 0x910003f9 || w == 0x52800036) continue;
         setup.push_back(w);
     }
-    if (setup.size() < std::size(construction) ||
-        !std::equal(std::begin(construction), std::end(construction), setup.begin())) return false;
+    if (setup.size() < std::size(construction)) return false;
+    for (size_t i = 0; i < std::size(construction); ++i)
+        if ((setup[i] & construction[i][1]) != construction[i][0]) return false;
+    if ((setup[7] & 0x003ffc00) != (setup[11] & 0x003ffc00)) return false;
     // These stores tie the chat/operator fields to that same stack object.
-    if (!has(worker.code, 0x390703f6) || !has(worker.code, 0xb90223ff)) return false;
+    if ((notify_stack & 7) || notify_stack + 0x18 > 4095 ||
+        !has(worker.code, 0x390003f6 | ((notify_stack + 0x18) << 10)) ||
+        !has(worker.code, 0xb90003ff | (((notify_stack + 0x78) / 4) << 10))) return false;
     error = "unsupported native session query arguments";
     size_t call = qi + 1;
     while (call < std::min(qi + 13, worker.code.size()) && !is_call(worker.code[call])) ++call;
@@ -211,14 +232,14 @@ bool verify_worker(const Image &image, const Function &worker, uintptr_t &query,
     error = "unsupported normalized notify scalar fields";
     // PB scalar getters followed by stores prove seq/client/random/server UID/time.
     const uint32_t setters[] = {0x52800281, 0x52800061, 0x528000c1, 0x52800081, 0x528000a1};
-    const unsigned expected[] = {0x1c8, 0x1d0, 0x1d8, 0x1e0, 0x1e8};
+    const unsigned expected[] = {0x20, 0x28, 0x30, 0x38, 0x40};
     for (size_t field = 0; field < std::size(setters); ++field) {
         bool found = false;
         for (size_t i = qi + 1; i < worker.code.size(); ++i) if (worker.code[i] == setters[field]) {
             for (size_t j = i + 1; j < std::min(i + 9, worker.code.size()); ++j) {
                 const auto w = worker.code[j];
                 if ((w & 0xffc003e0) != 0xf90003e0 || ((w & 31) != 0 && (w & 31) != 8)) continue;
-                found = ((w >> 10) & 4095) * 8 == expected[field];
+                found = ((w >> 10) & 4095) * 8 == notify_stack + expected[field];
                 break;
             }
             if (found) break;

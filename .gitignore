@@ -29,7 +29,7 @@ docs/*
 !docs/zygisk-plt-compatibility.md
 !docs/qq-farm-account-selection.md
 !docs/native-recall-kernel-9.3.85.md
-!docs/qq-background-recall-9.3.90.md
+!docs/native-recall-kernel-9.3.95.md
 !docs/native-recall-auto-adaptation.md
 !docs/native-recall-versions.json
 
