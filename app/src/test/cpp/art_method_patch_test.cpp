@@ -1,4 +1,5 @@
 #include "zygisk/art/art_hook.h"
+#include "zygisk/art/art_memory.h"
 #include "zygisk/art/art_quick_redirect.h"
 #include "zygisk/art/art_runtime.h"
 #include "zygisk/android_support.h"
@@ -6,9 +7,12 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #include <array>
+#include <chrono>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 
 using namespace tcqt::zygisk;
 using namespace tcqt::zygisk::art_detail;
@@ -16,6 +20,20 @@ using namespace tcqt::zygisk::art_detail;
 #define CHECK(condition) do { if (!(condition)) { \
     std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #condition); std::exit(1); \
 } } while (false)
+
+static size_t maps_reads = 0;
+extern "C" int __real_open(const char *, int, ...);
+extern "C" int __wrap_open(const char *path, int flags, ...) {
+    if (strcmp(path, "/proc/self/maps") == 0) ++maps_reads;
+    if ((flags & O_CREAT) != 0 || (flags & O_TMPFILE) == O_TMPFILE) {
+        va_list args;
+        va_start(args, flags);
+        const int mode = va_arg(args, int);
+        va_end(args);
+        return __real_open(path, flags, mode);
+    }
+    return __real_open(path, flags);
+}
 
 // These tests exercise the real patch/restore code against mapped ArtMethod
 // fixtures, without pretending to initialize ART in a shell native process.
@@ -183,4 +201,48 @@ int main() {
         CHECK(memcmp(&f.generated[1], &bridge, sizeof(Method)) == 0);
     }
     std::puts("PASS: missing intrinsic API leaves all method bytes unchanged");
+    {
+        Fixture f;
+        auto *methods = static_cast<Method *>(mmap(nullptr, f.page_size, PROT_READ | PROT_WRITE,
+                MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+        CHECK(methods != MAP_FAILED);
+        methods[0] = f.target;
+        methods[1] = f.generated[0];
+        methods[2] = f.generated[1];
+        CHECK(mprotect(methods, f.page_size, PROT_READ) == 0);
+        const auto target = reinterpret_cast<uintptr_t>(&methods[0]);
+        const auto backup = reinterpret_cast<uintptr_t>(&methods[1]);
+        const auto bridge = reinterpret_cast<uintptr_t>(&methods[2]);
+        CHECK(art_hook_method(nullptr, target, backup, bridge) == 0);
+        CHECK(MemoryMapSnapshot{}.protection(target) == PROT_READ);
+        CHECK(art_unhook_method(nullptr, target, backup) == 0);
+        CHECK(MemoryMapSnapshot{}.protection(target) == PROT_READ);
+        CHECK(munmap(methods, f.page_size) == 0);
+    }
+    std::puts("PASS: shared read-only method page restores its original protection");
+    {
+        // A host with many DEX/native mappings must not re-read the entire
+        // process map for every field and page of every installed hook.
+        const size_t page_size = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+        constexpr size_t mapping_count = 8192;
+        auto *region = static_cast<uint8_t *>(mmap(nullptr, page_size * mapping_count,
+                PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+        CHECK(region != MAP_FAILED);
+        for (size_t i = 0; i < mapping_count; i += 2)
+            CHECK(mprotect(region + i * page_size, page_size, PROT_READ) == 0);
+        const auto start = std::chrono::steady_clock::now();
+        for (int i = 0; i < 32; ++i) {
+            Fixture f;
+            const auto before_hook = maps_reads;
+            CHECK(f.hook() == 0);
+            CHECK(maps_reads == before_hook + 1);
+            CHECK(f.unhook() == 0);
+            CHECK(maps_reads == before_hook + 2);
+        }
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - start).count();
+        CHECK(munmap(region, page_size * mapping_count) == 0);
+        std::printf("PASS: 32 hook/unhook pairs with 8192 extra mappings: %lld ms\n",
+                    static_cast<long long>(elapsed));
+    }
 }

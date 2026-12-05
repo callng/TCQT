@@ -17,7 +17,7 @@ typealias ActionProcess = com.owo233.tcqt.annotations.ActionProcess
  * 功能启动优先级，由 [StartupScheduler] 据此分批安装。
  *
  * 宿主 `BaseApplicationImpl.onCreate` 的 Before 回调只**同步**安装 [CRITICAL]，
- * 其余优先级都在 onCreate 返回后转后台线程安装。
+ * [EARLY] 在原 onCreate 成功返回后的 After 回调同步安装，其余阶段允许后台延后。
  */
 typealias ActionPriority = com.owo233.tcqt.annotations.ActionPriority
 
@@ -51,12 +51,12 @@ interface ActionSpec {
     val processes: Set<ActionProcess> get() = ActionRegistry.metadataFor(javaClass)?.processes ?: DEFAULT_PROCESSES
 
     /**
-     * 启动优先级，默认 [ActionPriority.DEFERRED]。
+     * 启动优先级，默认 [ActionPriority.EARLY]。
      *
      * 仅当目标方法在宿主 [android.app.Application.onCreate] 执行期间就会被调用、
      * 且第一次调用不能漏时才提升为 [ActionPriority.CRITICAL]。
      */
-    val priority: ActionPriority get() = ActionRegistry.metadataFor(javaClass)?.priority ?: ActionPriority.DEFERRED
+    val priority: ActionPriority get() = ActionRegistry.metadataFor(javaClass)?.priority ?: ActionPriority.EARLY
 
     /**
      * 配置项的动态描述；返回 null 时回退到静态描述。

@@ -3,6 +3,21 @@ package com.owo233.tcqt.core.action
 import kotlin.test.*
 
 class StartupAfterCreateTest {
+    @Test fun installsBeforeTheHostCanCreateItsFirstActivity() {
+        val startup = StartupAfterCreate<Any>()
+        val app = Any()
+        val mainThread = Thread.currentThread()
+        val events = mutableListOf<String>()
+        startup.prepare(app) {
+            assertSame(mainThread, Thread.currentThread())
+            events += "hooks installed"
+        }
+        events += "original onCreate"
+        startup.complete(app, null)
+        events += "first Activity"
+        assertEquals(listOf("original onCreate", "hooks installed", "first Activity"), events)
+    }
+
     @Test fun waitsForTheOriginalApplicationAndRunsOnce() {
         val startup = StartupAfterCreate<Any>()
         val app = Any()

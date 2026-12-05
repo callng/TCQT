@@ -43,7 +43,7 @@ app `core` 通过 `HostServices`、`HostBridge` 接收宿主能力。`host/QQHos
 2. KSP 检查接口、可见性和可构造性；支持 Kotlin `object` 与 JVM 无参类，拒绝 abstract、inner、泛型及 companion object。跨轮收集注册项，按全限定名排序，只生成一次 `GeneratedActionList`。
 3. 生成表保存类引用和轻量 `ActionDescriptor`。`ActionRegistry` 先按进程、优先级和 DexKit 缺失项筛选，再实例化选中的功能；设置目录首次访问时再收集完整元数据。
 4. `ModuleLoader` 在宿主 `Application.onCreate` 的 Before 中初始化环境，只同步安装 `CRITICAL`。`StartupAfterCreate` 保存计划，在同一 Application 的原调用成功返回后提交，失败则丢弃。
-5. `EARLY` 随后转后台执行。主进程的 `DEFERRED` 等待真实首帧，`BACKGROUND` 接在后面分批执行；没有 UI 的进程直接执行。DexKit 在缓存缺失或真实代码身份变化时扫描。
+5. 默认 `EARLY` 在原 onCreate 成功返回后的 After 回调里同步装完，先于宿主主线程消息循环继续创建 Activity。只有显式允许延后的 `DEFERRED` / `BACKGROUND` 进入后台：主进程等待真实首帧，其他进程直接调度。DexKit 在缓存缺失或真实代码身份变化时后台扫描。见 [Zygisk 启动时序](docs/zygisk-startup-timing.md)。
 
 首帧适配器只观察真实 Android Activity，不提前初始化 QQ 的静态 Activity 帮助类。API 29+ 硬件窗口等待 `FRAME_COMMIT`；旧系统或软件窗口等待当前绘制遍历完成；无可用窗口以 4 秒超时兜底。纯 JVM `FirstFrameGate` 保证只完成一次。
 
@@ -83,4 +83,4 @@ Zygisk 仅接受 Android 13–17（API 33–37），在安装器、specializatio
 
 `SingleArtifact.APK` 由共用 `TransformDualApkTask` 转为双格式包：APK 条目和刷机模块条目并列，不嵌套 payload APK。任务保留原 AGP APK，使用配置的 SDK/NDK 工具 strip、zipalign、V2 签名；Zygisk ZIP 是 Release 双格式 APK 的字节相同副本。
 
-检查分成 JVM 状态/协议测试、app 架构与行为测试、真实 KSP 编译、原生 IPC/内存测试和互斥的 XP/Zygisk 设备测试。命令见 [DEVELOPMENT.md](DEVELOPMENT.md)，本轮逐项证据见 [TODO.md](TODO.md)。当前设备验证覆盖 Android 17 arm64、QQ 9.3.70 和 TIM 4.1.0；不代表所有 Android/OEM/宿主版本都已验证。
+检查分成 JVM 状态/协议测试、app 架构与行为测试、真实 KSP 编译、原生 IPC/内存测试和互斥的 XP/Zygisk 设备测试。命令见 [DEVELOPMENT.md](DEVELOPMENT.md)，当前设备验证覆盖 Android 17 arm64、QQ 9.3.70 和 TIM 4.1.0；不代表所有 Android/OEM/宿主版本都已验证。

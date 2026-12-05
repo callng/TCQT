@@ -22,34 +22,34 @@ struct HookRecord {
 std::mutex g_hook_records_mutex;
 std::unordered_map<uintptr_t, HookRecord> g_hook_records;
 
-bool readable_range(uintptr_t address, size_t length) {
+bool readable_range(const MemoryMapSnapshot &maps, uintptr_t address, size_t length) {
     if (address == 0 || length == 0 || length - 1 > UINTPTR_MAX - address) return false;
-    const int first = get_prot_for_addr(address);
-    const int last = get_prot_for_addr(address + length - 1);
+    const int first = maps.protection(address);
+    const int last = maps.protection(address + length - 1);
     return first >= 0 && last >= 0 && (first & PROT_READ) && (last & PROT_READ);
 }
 
-bool is_quick_redirect(uintptr_t entry, size_t entry_offset, size_t method_size) {
+bool is_quick_redirect(const MemoryMapSnapshot &maps, uintptr_t entry, size_t entry_offset, size_t method_size) {
     entry = strip_pac(entry);
     // Read instructions first, then the exact literal span. A 20-byte LSPlant
     // stub can sit at the end of a mapping; do not read a whole 32-byte slot.
     std::array<uint8_t, 32> code{};
-    if (!readable_range(entry, 16)) return false;
+    if (!readable_range(maps, entry, 16)) return false;
     memcpy(code.data(), reinterpret_cast<const void *>(entry), 16);
     if (code[0] == 0x5f || code[0] == 0x9f || code[0] == 0xdf) {
-        if (!readable_range(entry, 20)) return false;
+        if (!readable_range(maps, entry, 20)) return false;
         memcpy(code.data(), reinterpret_cast<const void *>(entry), 20);
     }
     const size_t literal = quick_redirect_literal(code, entry_offset);
-    if (literal == 0 || !readable_range(entry + literal, sizeof(uintptr_t))) return false;
+    if (literal == 0 || !readable_range(maps, entry + literal, sizeof(uintptr_t))) return false;
     uintptr_t redirected_method = 0;
     memcpy(&redirected_method, reinterpret_cast<const void *>(entry + literal), sizeof(uintptr_t));
     if ((redirected_method & (sizeof(void *) - 1)) != 0 ||
-        !readable_range(redirected_method, method_size)) return false;
+        !readable_range(maps, redirected_method, method_size)) return false;
     uintptr_t redirected_entry = 0;
     memcpy(&redirected_entry, reinterpret_cast<const void *>(redirected_method + entry_offset),
            sizeof(redirected_entry));
-    return is_executable_address(redirected_entry);
+    return maps.executable(redirected_entry);
 }
 
 bool call_set_not_intrinsic(uintptr_t art_method) {
@@ -80,6 +80,18 @@ int art_hook_method(JNIEnv *env, uintptr_t target, uintptr_t backup, uintptr_t b
         return -8;
     }
 
+    // Allocate before suspension and before changing any ArtMethod.
+    const uint8_t *trampoline = TrampolinePool::instance()->allocate(bridge, ep_off);
+    if (trampoline == nullptr) return -7;
+
+    ScopedSuspend suspend("TCQT Hooking");
+    if (!suspend.active()) return -2;
+
+    // Capture permissions together with the stopped runtime's entry points:
+    // JIT must not publish a new code mapping between the snapshot and the read.
+    // Reuse this one snapshot for all validation and writes.
+    const MemoryMapSnapshot maps;
+
     // Fail closed when any of the three ArtMethods does not look like a real
     // method: an unmapped address, a non-8-byte-aligned pointer, or an
     // implausible declaring-class root. Writing at a bogus offset would scribble
@@ -90,8 +102,8 @@ int art_hook_method(JNIEnv *env, uintptr_t target, uintptr_t backup, uintptr_t b
             LOGE("art_hook_method: %s=%#lx is not a plausible ArtMethod", name, art);
             return false;
         }
-        if (get_prot_for_addr(art) < 0 ||
-            get_prot_for_addr(art + method_size - 1) < 0) {
+        if (maps.protection(art) < 0 ||
+            maps.protection(art + method_size - 1) < 0) {
             LOGE("art_hook_method: %s=%#lx is not fully mapped (%zu bytes)", name, art,
                  method_size);
             return false;
@@ -115,7 +127,7 @@ int art_hook_method(JNIEnv *env, uintptr_t target, uintptr_t backup, uintptr_t b
         } else {
             uintptr_t cls = 0;
             memcpy(&cls, reinterpret_cast<const void *>(art), sizeof(cls));
-            if (cls == 0 || (cls & (sizeof(void *) - 1)) != 0 || get_prot_for_addr(cls) < 0) {
+            if (cls == 0 || (cls & (sizeof(void *) - 1)) != 0 || maps.protection(cls) < 0) {
                 LOGE("art_hook_method: %s=%#lx has implausible declaring class %#lx",
                      name, art, cls);
                 return false;
@@ -139,15 +151,7 @@ int art_hook_method(JNIEnv *env, uintptr_t target, uintptr_t backup, uintptr_t b
         return -12;
     }
     void *interpreter = state().symbols.quick_to_interpreter;
-    if (!is_executable_address(reinterpret_cast<uintptr_t>(interpreter))) return -13;
-
-    // Allocate the trampoline first: it has no side effect on the ArtMethods,
-    // so a pool exhaustion leaves everything untouched.
-    const uint8_t *trampoline = TrampolinePool::instance()->allocate(bridge, ep_off);
-    if (trampoline == nullptr) return -7;
-
-    ScopedSuspend suspend("TCQT Hooking");
-    if (!suspend.active()) return -2;
+    if (!maps.executable(reinterpret_cast<uintptr_t>(interpreter))) return -13;
 
     // Reject targets whose entry point does not look like a code pointer.
     // With a wrong layout probe this would otherwise write the trampoline
@@ -155,7 +159,7 @@ int art_hook_method(JNIEnv *env, uintptr_t target, uintptr_t backup, uintptr_t b
     uintptr_t target_ep = 0, bridge_ep = 0;
     memcpy(&target_ep, reinterpret_cast<const void *>(target + ep_off), sizeof(target_ep));
     memcpy(&bridge_ep, reinterpret_cast<const void *>(bridge + ep_off), sizeof(bridge_ep));
-    if (!is_executable_address(target_ep) || !is_executable_address(bridge_ep)) {
+    if (!maps.executable(target_ep) || !maps.executable(bridge_ep)) {
         LOGE("art_hook_method: non-executable entry point target=%#lx bridge=%#lx",
              target_ep, bridge_ep);
         return -9;
@@ -176,9 +180,9 @@ int art_hook_method(JNIEnv *env, uintptr_t target, uintptr_t backup, uintptr_t b
     memcpy(backup_orig.data(), reinterpret_cast<const void *>(backup), method_size);
 
     WritableArtMethod tw, bw, brw;
-    if (!tw.acquire(target, method_size)) return -4;
-    if (!bw.acquire(backup, method_size)) return -5;
-    if (!brw.acquire(bridge, method_size)) return -6;
+    if (!tw.acquire(target, method_size, maps)) return -4;
+    if (!bw.acquire(backup, method_size, maps)) return -5;
+    if (!brw.acquire(bridge, method_size, maps)) return -6;
 
     auto *target_af = reinterpret_cast<uint32_t *>(target + af_off);
     auto *bridge_af = reinterpret_cast<uint32_t *>(bridge + af_off);
@@ -270,7 +274,7 @@ int art_hook_method(JNIEnv *env, uintptr_t target, uintptr_t backup, uintptr_t b
             (original_target_flags & (ACC_INTRINSIC | ACC_COMPILE_DONT_BOTHER | ACC_PRECOMPILED)) ==
             ACC_COMPILE_DONT_BOTHER;
     const bool preserve_entry = (original_target_flags & ACC_NATIVE) != 0 || existing_non_compilable ||
-            is_quick_redirect(reinterpret_cast<uintptr_t>(original_target_ep), ep_off, method_size);
+            is_quick_redirect(maps, reinterpret_cast<uintptr_t>(original_target_ep), ep_off, method_size);
     void *backup_entry = preserve_entry ? original_target_ep : interpreter;
     __atomic_store_n(backup_ep_ptr, backup_entry, __ATOMIC_RELAXED);
     if (__atomic_load_n(backup_ep_ptr, __ATOMIC_RELAXED) != backup_entry)
@@ -322,6 +326,7 @@ int art_unhook_method(JNIEnv *env, uintptr_t target, uintptr_t backup) {
 
     ScopedSuspend suspend("TCQT Unhooking");
     if (!suspend.active()) return -3;
+    const MemoryMapSnapshot maps;
 
     size_t method_size = state().layout.method_size;
     size_t af_off = state().layout.access_flags_offset;
@@ -336,7 +341,7 @@ int art_unhook_method(JNIEnv *env, uintptr_t target, uintptr_t backup) {
     }
 
     WritableArtMethod tw;
-    if (!tw.acquire(target, method_size)) return -4;
+    if (!tw.acquire(target, method_size, maps)) return -4;
     // Only these two fields were changed on the target. In particular, never
     // restore the backup's interpreter entry over the original hook trampoline.
     __atomic_store_n(target_entry, record.restore_entry_point, __ATOMIC_RELAXED);

@@ -33,6 +33,9 @@ class ActionDescriptorTest {
         assertEquals(GeneratedActionList.ACTIONS.toSet(), descriptors.map { it.actionClass }.toSet())
         val byName = descriptors.associateBy { it.actionClass.simpleName }
         assertEquals(ActionPriority.CRITICAL, byName.getValue("FileRecvRedirect").priority)
+        assertEquals(ActionPriority.EARLY, byName.getValue("SimplifyQQSettingMe").priority)
+        assertEquals(ActionPriority.EARLY, byName.getValue("AIOViewUpdate").priority)
+        assertEquals(ActionPriority.EARLY, byName.getValue("MiniAppSendToLink").priority)
         assertEquals(ActionPriority.BACKGROUND, byName.getValue("MenuBuilder").priority)
         assertEquals(setOf(ActionProcess.MAIN, ActionProcess.OPENSDK), byName.getValue("SkipQRLoginWait").processes)
         assertEquals(setOf(ActionProcess.TOOL), byName.getValue("WebJsBridge").processes)

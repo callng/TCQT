@@ -5,9 +5,9 @@ import com.owo233.tcqt.api.Feature
 import com.owo233.tcqt.core.env.isFlagEnabled
 import com.owo233.tcqt.core.env.toClass
 import com.owo233.tcqt.core.hook.hookAfter
-import com.owo233.tcqt.core.reflect.field
 import com.owo233.tcqt.core.reflect.findField
 import com.owo233.tcqt.core.reflect.findMethod
+import java.lang.reflect.Modifier
 
 @RegisterAction
 object SimplifyQQSettingMe : Feature(
@@ -42,34 +42,64 @@ object SimplifyQQSettingMe : Feature(
         if (selectedItemIds.isEmpty()) return
 
         val clazz = "com.tencent.mobileqq.parts.QQSettingMeMenuPanelPartV3".toClass
+        val beanClass = "com.tencent.mobileqq.activity.qqsettingme.config.QQSettingMeBizBean".toClass
+        val adapterClass =
+            "com.tencent.biz.richframework.part.adapter.AsyncListDifferDelegationAdapter".toClass
+        val listField = clazz.findField {
+            type = ArrayList::class.java
+            isStatic = false
+            scope = declared
+            requireUnique = true
+        }
+        val adapterField = clazz.declaredFields.single {
+            !Modifier.isStatic(it.modifiers) && adapterClass.isAssignableFrom(it.type)
+        }.apply { isAccessible = true }
+        val setItems = adapterClass.findMethod {
+            name = "setItems"
+            paramTypes(List::class.java)
+            returnType = void
+            scope = declared
+        }
 
         clazz.findMethod {
             name = "onInitView"
+            paramTypes(view)
+            returnType = void
+            scope = declared
         }.hookAfter { param ->
             val obj = param.thisObject
 
             @Suppress("UNCHECKED_CAST")
-            val bizDataList = clazz.findField { type = ArrayList::class.java }
-                .get(obj) as ArrayList<Any>
+            val bizDataList = listField.get(obj) as ArrayList<Any>
+            val firstItem = bizDataList.firstOrNull() ?: return@hookAfter
+            // 行类及字段名会被混淆，按唯一业务对象类型定位。
+            val beanField = firstItem.javaClass.findField {
+                type = beanClass
+                isStatic = false
+                scope = declared
+                requireUnique = true
+            }
+
+            // QQ 用业务数据为空的独立列表项分隔分组；免流量独占一组。
+            val freeTrafficDivider = if ("d_vip_card" in selectedItemIds) {
+                bizDataList.zipWithNext().firstOrNull { (previous, item) ->
+                    val bean = beanField.get(item) ?: return@firstOrNull false
+                    beanField.get(previous) == null &&
+                        needRemove(bean, setOf("d_vip_card"))
+                }?.first
+            } else {
+                null
+            }
 
             // 移除所有需要隐藏的条目
             bizDataList.removeAll { item ->
-                val bean = item.field("a", withSuper = false)
-                    ?.get(item) ?: return@removeAll false
+                if (item === freeTrafficDivider) return@removeAll true
+                val bean = beanField.get(item) ?: return@removeAll false
                 needRemove(bean, selectedItemIds)
             }
 
             // 取 adapter 并刷新数据
-            val listItemAdapter =
-                clazz.declaredFields.first { it.type.name.contains("adapter") }
-                    .apply { isAccessible = true }
-                    .get(obj)
-
-            "com.tencent.biz.richframework.part.adapter.AsyncListDifferDelegationAdapter".toClass
-                .findMethod {
-                    name = "setItems"
-                    paramCount = 1
-                }.invoke(listItemAdapter, bizDataList)
+            setItems.invoke(adapterField.get(obj), bizDataList)
         }
     }
 

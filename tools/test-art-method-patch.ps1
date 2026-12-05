@@ -13,7 +13,7 @@ $adb = Join-Path $SdkPath 'platform-tools/adb.exe'
 if ((& $adb -s $Serial shell getprop ro.product.cpu.abi).Trim() -ne 'arm64-v8a') { throw 'ART patch test requires arm64.' }
 $output = Join-Path $repo 'app/build/native-tests/art-method-patch-test'
 New-Item -ItemType Directory -Force (Split-Path $output) | Out-Null
-& $compiler '-std=c++20' '-Wall' '-Wextra' '-Werror' '-Wno-unused-parameter' '-static-libstdc++' '-pthread' `
+& $compiler '-std=c++20' '-Wall' '-Wextra' '-Werror' '-Wno-unused-parameter' '-static-libstdc++' '-pthread' '-Wl,--wrap=open' `
     "-I$(Join-Path $repo 'app/src/main/cpp')" `
     (Join-Path $repo 'app/src/test/cpp/art_method_patch_test.cpp') `
     (Join-Path $repo 'app/src/main/cpp/zygisk/art/art_method_patch.cpp') `

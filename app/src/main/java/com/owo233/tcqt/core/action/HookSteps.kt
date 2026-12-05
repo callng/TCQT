@@ -86,7 +86,8 @@ internal object HookSteps {
      * 启动入口（在 `BaseApplicationImpl.onCreate` 的 Before 回调中调用）。
      *
      * 只**同步**执行 [com.owo233.tcqt.core.action.ActionPriority.CRITICAL] 优先级的功能，其余由
-     * [StartupScheduler] 在 onCreate 返回后分批在后台线程安装。
+     * [StartupScheduler] 在原 onCreate 成功后的 After 回调同步安装 EARLY，
+     * 再将显式声明的 DEFERRED / BACKGROUND 分批交给后台线程。
      *
      * @return 本次启动的执行计划，调用方需交给 [StartupScheduler.schedule]
      */

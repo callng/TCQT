@@ -67,7 +67,7 @@ class ActionRegistrarProcessor(
                 error("Registered action processes must be non-empty and contain no duplicates", declaration); continue
             }
             val normalized = if ("ALL" in processes) listOf("ALL") else processes.sorted()
-            val priority = args["priority"]?.toString()?.substringAfterLast('.') ?: "DEFERRED"
+            val priority = args["priority"]?.toString()?.substringAfterLast('.') ?: "EARLY"
             val entry = ActionRegistration(name, normalized, priority)
             if (!table.add(declaration.containingFile?.filePath ?: "<classpath>", entry)) {
                 error("Duplicate action registration: $name", declaration)

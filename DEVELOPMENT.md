@@ -36,7 +36,7 @@ Kotlin 测试库和 `protoc` 优先从 Google 的 Maven Central 镜像解析，�
 
 1. 将示例复制到 `app/src/main/java/com/owo233/tcqt/features/<分类>/`，更新包名、类名、功能 key、显示名称与逻辑。
 2. 将注解的 `enabled` 改为 true 或删除该参数。它控制是否注册；`Feature` 的 `defaultEnabled` 控制新用户的开关默认值，两者不同。
-3. 进程和优先级只在 `@RegisterAction` 中声明。默认是 `MAIN` 和 `DEFERRED`；只有宿主 onCreate 内第一次调用不可错过时才使用 `CRITICAL`。
+3. 进程和优先级只在 `@RegisterAction` 中声明。默认是 `MAIN` 和 `EARLY`，在原 onCreate 成功后的 After 回调同步安装，早于首个 Activity 创建。宿主 onCreate 内第一次调用不可错过时使用 `CRITICAL`；确认可以错过首帧及此前调用后，才显式使用 `DEFERRED` / `BACKGROUND`。
 4. 用 `by stringOption/intOption/...` 声明配置。委托属性直接返回 String/Int，不再访问 `.value`；持久化 key 由功能 key 与子项 key 组合，发布后不要改名。
 5. 在 `install()` 使用 `core.hook` 扩展；宿主类型查找和能力适配放在 `host/`。不要在属性初始化器、`Requires` 或设置元数据读取中安装 Hook、扫描 DEX 或访问未初始化的宿主状态。
 6. 运行相关测试并在 XP/Zygisk 各验证一次。构造类必须为 public/internal 的 object 或具备 JVM 无参构造的普通类；KSP 会拒绝不支持的声明。

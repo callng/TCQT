@@ -46,6 +46,17 @@ int main() {
     assert(mprotect(region + size * 2, size, PROT_READ | PROT_EXEC) == 0);
     assert(is_executable_address(address + size * 2));
     puts("PASS executable mapping checks reject unmapped addresses");
+    {
+        const MemoryMapSnapshot before;
+        assert(before.protection(address + size) == -1);
+        assert(before.executable(address + size * 2));
+        assert(mprotect(region + size * 2, size, PROT_READ) == 0);
+        const MemoryMapSnapshot after;
+        assert(before.executable(address + size * 2));
+        assert(!after.executable(address + size * 2));
+        assert(after.protection(address + size * 2) == PROT_READ);
+    }
+    puts("PASS each operation captures fresh permissions without a process-wide stale cache");
 #ifdef __aarch64__
     {
         register uintptr_t signed_address __asm__("x30") = address;

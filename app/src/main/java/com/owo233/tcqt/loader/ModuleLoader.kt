@@ -225,7 +225,7 @@ internal object ModuleLoader {
 
                     installPipelineDecorators()
 
-                    // 只同步安装 CRITICAL，其余由 StartupScheduler 在 onCreate 返回后分批后台安装
+                    // Before 只安装 CRITICAL；After 同步装完 EARLY，再调度显式延后项。
                     val plan = HookSteps.initStartup(app, proc, missingKeys)
                     startupAfterCreate.prepare(app) {
                         StartupScheduler.schedule(

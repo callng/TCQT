@@ -11,7 +11,7 @@ import com.owo233.tcqt.core.hook.hookBefore
 @RegisterAction(
     enabled = false,
     processes = [ActionProcess.MAIN],
-    priority = ActionPriority.DEFERRED,
+    priority = ActionPriority.EARLY,
 )
 object SampleFeature : Feature(
     key = "sample_activity_title",

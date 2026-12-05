@@ -21,7 +21,8 @@ import java.util.concurrent.ConcurrentHashMap
  * [ActionRegistry.buildPlan] 只负责“决定执行什么”（进程过滤 + DexKit 缺失过滤 +
  * 按 [ActionPriority] 分组），不负责“什么时候执行”：
  * - [critical] 由调用方在 Application.onCreate 的 Before 回调中同步执行；
- * - 其余由 [StartupScheduler] 在 onCreate 返回后分批在后台线程执行。
+ * - [early] 在原 onCreate 成功返回后的 After 回调中同步执行；
+ * - [deferred] / [background] 由 [StartupScheduler] 分批在后台线程执行。
  */
 data class ActionPlan(
     val critical: List<Class<out ActionSpec>> = emptyList(),
@@ -170,7 +171,7 @@ internal object ActionRegistry {
         runAll(app, proc, plan.critical, "Critical")
     }
 
-    /** onCreate 返回后立刻在后台线程执行 [ActionPlan.early]。 */
+    /** 原 onCreate 成功返回后的 After 回调中同步执行 [ActionPlan.early]。 */
     fun runEarly(app: Application, proc: ActionProcess, plan: ActionPlan) {
         runAll(app, proc, plan.early, "Early")
     }
@@ -195,8 +196,7 @@ internal object ActionRegistry {
         val phaseStart = SystemClock.elapsedRealtime()
         classes.forEach { executeOne(it, app, proc) }
         val phaseCost = SystemClock.elapsedRealtime() - phaseStart
-        // Log.i("[Startup] [$tag] ${classes.size} actions completed in ${phaseCost}ms")
-        LogAndroid.d("[ActionPerf] [$tag] ${classes.size} 个功能共耗时 ${phaseCost}ms")
+        Log.i("[Startup] [$tag] ${classes.size} actions processed in ${phaseCost}ms")
     }
 
     private suspend fun runBatched(
@@ -218,8 +218,7 @@ internal object ActionRegistry {
             }
         }
         val phaseCost = SystemClock.elapsedRealtime() - phaseStart
-        // Log.i("[Startup] [$tag] ${classes.size} actions completed in ${phaseCost}ms")
-        LogAndroid.d("[ActionPerf] [$tag] ${classes.size} 个功能共耗时 ${phaseCost}ms")
+        Log.i("[Startup] [$tag] ${classes.size} actions processed in ${phaseCost}ms")
     }
 
     private fun executeOne(

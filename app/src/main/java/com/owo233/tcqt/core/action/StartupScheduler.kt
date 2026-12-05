@@ -9,15 +9,14 @@ import com.owo233.tcqt.core.sync.ModuleScope
 import com.owo233.tcqt.core.sync.SyncUtils
 
 /**
- * 启动调度器：把非 [com.owo233.tcqt.core.action.ActionPriority.CRITICAL] 的功能安装从
- * `BaseApplicationImpl.onCreate` 的同步路径移出，避免宿主启动白屏时间随启用功能数量
- * 线性增长。
+ * 启动调度器：普通 Hook 在宿主 onCreate 成功后同步安装，确保首个 Activity
+ * 初始化时已经生效；只有显式允许延后的功能等待首帧、转入后台。
  *
  * 时序：
  * ```
  * onCreate Before ── ActionRegistry.runCritical()（同步，数量严格受控）
  *        │
- *        ├─ EARLY      onCreate 返回后立刻，后台线程
+ *        ├─ EARLY      原 onCreate 返回后的 After 回调，同步安装
  *        ├─ DEFERRED   MAIN 等首帧后 / 后台进程立刻，后台分批
  *        ├─ BACKGROUND 最后一批，后台分批
  *        └─ DexKit     缓存缺失、版本或补丁 DEX 变化时触发查找
@@ -39,14 +38,8 @@ internal object StartupScheduler {
     ) {
         if (plan.isEmpty && !needDexKitFind) return
 
-        // EARLY：onCreate 返回后立刻（主线程 Handler post，随即转入 IO 线程）。
-        if (plan.early.isNotEmpty()) {
-            SyncUtils.post {
-                ModuleScope.launchIO("TCQT-Early") {
-                    ActionRegistry.runEarly(app, proc, plan)
-                }
-            }
-        }
+        // 不 post、不转后台：宿主不能先创建 Activity，再与 Hook 安装竞速。
+        ActionRegistry.runEarly(app, proc, plan)
 
         // DEFERRED + BACKGROUND：
         // MAIN 进程等首帧之后再装，避免与宿主首帧渲染抢 CPU；

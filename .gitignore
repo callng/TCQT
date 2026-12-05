@@ -24,8 +24,10 @@ out/
 docs/*
 !docs/ui-guidelines.md
 !docs/chat-position.md
+!docs/sidebar-compatibility.md
 !docs/zygisk-companion.md
 !docs/zygisk-art-compatibility.md
+!docs/zygisk-startup-timing.md
 !docs/zygisk-plt-compatibility.md
 !docs/qq-farm-account-selection.md
 !docs/native-recall-kernel-9.3.85.md

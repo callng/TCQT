@@ -1,12 +1,25 @@
 #pragma once
 #include <cerrno>
 #include <cstdint>
+#include <vector>
 #include <sys/mman.h>
 #include <unistd.h>
 #include "zygisk/art/art_runtime.h"
 #include "zygisk/logging/log.h"
 namespace tcqt::zygisk::art_detail {
 uintptr_t strip_pac(uintptr_t address);
+// A fresh snapshot for one patch operation. Never retain it across hook
+// installations: loading the next bridge DEX can add/change mappings.
+class MemoryMapSnapshot {
+public:
+    MemoryMapSnapshot();
+    int protection(uintptr_t address) const;
+    bool executable(uintptr_t address) const;
+
+private:
+    struct Mapping { uintptr_t start; uintptr_t end; int protection; };
+    std::vector<Mapping> mappings_;
+};
 int get_prot_for_addr(uintptr_t address);
 bool is_executable_address(uintptr_t address);
 class ScopedSuspend {
@@ -48,6 +61,9 @@ public:
     WritableArtMethod(const WritableArtMethod &) = delete;
     WritableArtMethod &operator=(const WritableArtMethod &) = delete;
     bool acquire(uintptr_t address, size_t length) {
+        return acquire(address, length, MemoryMapSnapshot{});
+    }
+    bool acquire(uintptr_t address, size_t length, const MemoryMapSnapshot &maps) {
         if (address == 0 || length == 0 || length - 1 > UINTPTR_MAX - address) return false;
         long page_size_long = sysconf(_SC_PAGESIZE);
         if (page_size_long <= 0) return false;
@@ -63,7 +79,7 @@ public:
         }
         count_ = 0;
         for (uintptr_t page = first_page;; page += page_size) {
-            int prot = get_prot_for_addr(page);
+            int prot = maps.protection(page);
             if (prot < 0) {
                 LOGE("WritableArtMethod: cannot read protection for %#lx", page);
                 restore();

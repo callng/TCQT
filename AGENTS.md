@@ -120,7 +120,7 @@ The complete [SampleFeature.kt](examples/SampleFeature.kt) is compiled by Debug 
 
 KSP accepts public/internal objects or concrete classes with a JVM no-argument constructor. It rejects inaccessible, abstract, inner, generic and companion declarations, normalizes process metadata, and emits one stable sorted table across rounds.
 
-Only CRITICAL hooks run in the original Application.onCreate Before callback. `StartupAfterCreate` submits the remaining plan after the original call succeeds. MAIN Deferred hooks wait for an actual Android frame signal; do not initialize QQ's static Activity helpers to detect a frame. `:libs:core` must remain independent of Android/QQ/Xposed/UI types; app `core` consumes injected host capabilities rather than concrete host types.
+Only CRITICAL hooks run in the original Application.onCreate Before callback. `StartupAfterCreate` runs the remaining plan after the original call succeeds. Default EARLY hooks install synchronously in the After callback, before the main loop can create the first Activity; do not post or move them to a worker. Explicit MAIN Deferred hooks wait for an actual Android frame signal; do not initialize QQ's static Activity helpers to detect a frame. `:libs:core` must remain independent of Android/QQ/Xposed/UI types; app `core` consumes injected host capabilities rather than concrete host types.
 
 ### Process Model
 
