@@ -18,12 +18,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 private val LocalPrimaryAction = staticCompositionLocalOf { false }
 
@@ -37,12 +37,11 @@ fun ActionButton(
     primary: Boolean = LocalPrimaryAction.current,
     content: @Composable RowScope.() -> Unit,
 ) {
-    Button(
+    GlassDialogButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        colors =
-            if (primary) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
+        role = if (primary) GlassDialogButtonRole.Primary else GlassDialogButtonRole.Normal,
         insideMargin = contentPadding,
         content = content,
     )
@@ -54,7 +53,7 @@ fun SecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
-) = Button(onClick = onClick, modifier = modifier, enabled = enabled, content = content)
+) = GlassDialogButton(onClick = onClick, modifier = modifier, enabled = enabled, content = content)
 
 /** A bounded body with fixed actions, including on small windows and with the IME open. */
 @Composable
@@ -66,7 +65,13 @@ fun TCQTAlertDialog(
     title: String? = null,
     text: (@Composable () -> Unit)? = null,
 ) {
-    WindowDialog(show = true, modifier = modifier, onDismissRequest = onDismissRequest) {
+    GlassDialog(
+        show = true,
+        backdrop = LocalUiBackdrop.current,
+        modifier = modifier,
+        onDismissRequest = onDismissRequest,
+        maxWidth = UiMetrics.DialogMaxWidth,
+    ) {
         Column(
             Modifier.fillMaxWidth().heightIn(max = 560.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -101,8 +106,9 @@ fun HostDialog(
     onDismissFinished: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    OverlayDialog(
+    GlassDialog(
         show = show,
+        backdrop = LocalUiBackdrop.current,
         onDismissRequest = onDismissRequest,
         onDismissFinished = onDismissFinished,
         maxWidth = UiMetrics.DialogMaxWidth,

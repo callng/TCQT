@@ -38,17 +38,18 @@ import com.owo233.tcqt.core.env.HookEnv
 import com.owo233.tcqt.core.env.Toasts
 import com.owo233.tcqt.core.env.copyToClipboard
 import com.owo233.tcqt.ui.component.ActionButton
+import com.owo233.tcqt.ui.component.LocalUiBackdrop
 import com.owo233.tcqt.ui.component.SecondaryButton
 import com.owo233.tcqt.ui.component.TCQTPanel
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.NumberPicker
-import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassTabRow
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.TextField as OutlinedTextField
+import top.yukonga.miuix.kmp.glass.GlassDialogButton as Button
+import top.yukonga.miuix.kmp.glass.GlassTextField as OutlinedTextField
 
 private data class ManagementButtonData(
     val text: String,
@@ -330,10 +331,11 @@ internal fun MuteDurationMenuView(
         }
         Spacer(modifier = Modifier.height(16.dp))
 
-        TabRowWithContour(
+        GlassTabRow(
+            backdrop = LocalUiBackdrop.current,
             tabs = listOf("快捷选择", "秒数输入"),
-            selectedTabIndex = if (mode == MuteInputMode.Wheels) 0 else 1,
-            onTabSelected = {
+            selectedIndex = if (mode == MuteInputMode.Wheels) 0 else 1,
+            onSelect = {
                 keyboardController?.hide()
                 mode = if (it == 0) MuteInputMode.Wheels else MuteInputMode.Seconds
             },

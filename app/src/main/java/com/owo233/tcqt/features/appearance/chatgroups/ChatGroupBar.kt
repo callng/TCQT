@@ -8,10 +8,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -60,8 +59,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -70,22 +69,23 @@ import androidx.compose.ui.unit.sp
 import com.owo233.tcqt.core.env.Toasts
 import com.owo233.tcqt.ui.component.CompatibleComposeView
 import kotlinx.coroutines.isActive
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.Check
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.Messages
-import top.yukonga.miuix.kmp.icon.extended.Sort
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Edit
+import top.yukonga.miuix.kmp.icon.symbol.Messages
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowListPopup
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.owo233.tcqt.ui.component.SymbolIcon as Icon
 
 internal fun createChatGroupBar(
     context: Context,
@@ -377,7 +377,7 @@ internal fun ChatGroupTabs(
                 Box(Modifier.size(height).squircleClip(height / 2, extension = 1f)
                     .clickable(role = Role.Button, onClickLabel = "完成排序") { reordering = false },
                     contentAlignment = Alignment.Center) {
-                    Icon(MiuixIcons.Basic.Check, contentDescription = "完成排序",
+                    Icon(MiuixIcons.Symbol.Ok, contentDescription = "完成排序",
                         tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                 }
             }
@@ -437,13 +437,13 @@ private fun ChatGroupChip(
             action = null
         }) {
             ListPopupColumn {
-                FolderMenuItem("重新排序", MiuixIcons.Sort) { action = onReorder; menu = false }
-                FolderMenuItem("编辑文件夹", MiuixIcons.Edit) { action = onEdit; menu = false }
+                FolderMenuItem("重新排序", MiuixIcons.Symbol.Sort1) { action = onReorder; menu = false }
+                FolderMenuItem("编辑文件夹", MiuixIcons.Symbol.Edit) { action = onEdit; menu = false }
                 if (tab.unreadCount > 0) {
-                    FolderMenuItem("全部标记为已读", MiuixIcons.Messages) { action = onMarkRead; menu = false }
+                    FolderMenuItem("全部标记为已读", MiuixIcons.Symbol.Messages) { action = onMarkRead; menu = false }
                 }
                 if (tab.id.startsWith("custom:")) {
-                    FolderMenuItem("删除文件夹", MiuixIcons.Delete, destructive = true) { action = onDelete; menu = false }
+                    FolderMenuItem("删除文件夹", MiuixIcons.Symbol.Delete, destructive = true) { action = onDelete; menu = false }
                 }
             }
         }
@@ -451,7 +451,7 @@ private fun ChatGroupChip(
 }
 
 @Composable
-private fun FolderMenuItem(text: String, icon: ImageVector, destructive: Boolean = false, onClick: () -> Unit) {
+private fun FolderMenuItem(text: String, icon: VariableSymbol, destructive: Boolean = false, onClick: () -> Unit) {
     val color = if (destructive) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceContainer
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = 20.dp, vertical = 12.dp),

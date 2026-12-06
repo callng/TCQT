@@ -17,12 +17,12 @@ import com.owo233.tcqt.ui.settings.model.TextAreaUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.owo233.tcqt.ui.component.SymbolIcon as Icon
 
 @Composable
 internal fun PngIconPreference(
@@ -51,7 +51,7 @@ internal fun PngIconPreference(
                     )
                 }
                 Icon(
-                    MiuixIcons.Basic.ArrowRight,
+                    MiuixIcons.Symbol.ChevronForward,
                     contentDescription = null,
                     modifier = Modifier.size(width = 10.dp, height = 16.dp),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions,

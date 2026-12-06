@@ -12,7 +12,9 @@ abstract class CompatibleComposeActivity : BaseComposeActivity() {
     protected fun setHostContent(content: @Composable () -> Unit) {
         setContent {
             SideEffect { updateStatusBarAppearance(isDarkTheme) }
-            SettingTheme(themeMode = ModuleThemeMode.System, systemDarkTheme = isDarkTheme, content = content)
+            SettingTheme(themeMode = ModuleThemeMode.System, systemDarkTheme = isDarkTheme) {
+                UiScene(content)
+            }
         }
     }
 }

@@ -1,13 +1,11 @@
 package com.owo233.tcqt.ui.settings
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,10 +17,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
@@ -42,17 +38,23 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Folder
-import top.yukonga.miuix.kmp.icon.extended.Search
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.nav.core.NavCornerClipMode
+import top.yukonga.miuix.kmp.nav.core.NavDisplay
+import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
+import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
+import top.yukonga.miuix.kmp.nav.transition.NavTransitions
+import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 internal val SettingsRowPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
-private const val PageTransitionDurationMillis = 220
 
 internal fun softFadeScaleIn(initialScale: Float, durationMillis: Int) =
     fadeIn(animationSpec = tween(durationMillis, easing = FastOutSlowInEasing)) +
@@ -111,149 +113,148 @@ internal fun SettingScreen(
     onExportBugReportClick: () -> Unit,
     onFeatureClick: (String) -> Unit,
 ) {
-    val categories by viewModel.currentCategories
-    val features by viewModel.currentFeatures
-    val errorFeatures by viewModel.errorFeatures
-    val detail by viewModel.detailFeature
-    val isAppearanceActive = viewModel.isAppearanceActive
-    val isAboutActive = viewModel.isAboutActive
-    val isSearchActive = viewModel.isSearchActive && detail == null && !isAppearanceActive && !isAboutActive
-    val isErrorOverviewActive = viewModel.isErrorOverviewActive && detail == null
-    val pageState = SettingsPageContentState(
-        path = viewModel.currentPath,
-        isAtRoot = viewModel.isAtRoot,
-        isSearchActive = isSearchActive,
-        isErrorOverviewActive = isErrorOverviewActive,
-        isAppearanceActive = isAppearanceActive,
-        isAboutActive = isAboutActive,
-        detail = detail,
-        searchQuery = viewModel.searchQuery,
-        categories = categories,
-        features = if (isErrorOverviewActive) errorFeatures else features,
-        enabledCount = viewModel.enabledCount,
-        disabledCount = viewModel.disabledCount,
-        errorCount = viewModel.errorCount,
-    )
-    // The fixed search field has no collapsing app bar to measure the scroll range.
-    // Attaching its unmeasured behavior would consume upward drags indefinitely.
-    val scrollBehavior = if (isSearchActive) null else {
-        MiuixScrollBehavior(viewModel.getTopBarState(pageState.animationKey))
-    }
-    val title = when {
-        detail != null -> detail!!.feature.label
-        isAppearanceActive -> "主题设置"
-        isAboutActive -> "关于 ${TCQTBuild.APP_NAME}"
-        isErrorOverviewActive -> "运行异常"
-        viewModel.isAtRoot -> "设置"
-        else -> viewModel.currentCategoryLabel.value
-    }
-
-    val aboutGradient = if (isAboutActive) rememberAboutGradient() else null
-    Scaffold(
-        modifier = Modifier.then(aboutGradient?.background ?: Modifier).imePadding(),
-        containerColor = if (isAboutActive) Color.Transparent else MiuixTheme.colorScheme.surface,
-        topBar = {
-            TopBar(
-                title = title,
-                showBack = true,
+    NavDisplay(
+        backStack = viewModel.navigationStack,
+        onBack = onBack,
+        transition = NavTransitions.Expansion,
+        effects = NavDisplayEffects(
+            cornerClipMode = NavCornerClipMode.All,
+            blockInputDuringTransition = true,
+            cornerClipRadius = rememberNavSystemCornerRadius(),
+            backdropColor = MiuixTheme.colorScheme.surface,
+        ),
+    ) {
+        entry<SettingsRoute> { route ->
+            val isAppearanceActive = route.page == SettingsPage.Appearance
+            val isAboutActive = route.page == SettingsPage.About
+            val isSearchActive = route.page == SettingsPage.Search
+            val isErrorOverviewActive = route.page == SettingsPage.Errors
+            val detail = if (route.page == SettingsPage.Feature) viewModel.feature(route.key) else null
+            val pageState = SettingsPageContentState(
+                path = route.key,
+                isAtRoot = route.page == SettingsPage.Directory && route.key.isEmpty(),
                 isSearchActive = isSearchActive,
-                searchQuery = viewModel.searchQuery,
-                onBack = onBack,
-                onSearchRequested = if (detail == null && !isAppearanceActive && !isAboutActive) onSearchRequested else null,
-                onSearchClosed = onSearchClosed,
-                onSearchQueryChange = viewModel::updateSearchQuery,
                 isErrorOverviewActive = isErrorOverviewActive,
-                isExportingBugReport = isExportingBugReport,
-                onExportBugReportClick = onExportBugReportClick,
-                scrollBehavior = scrollBehavior,
-                compact = isAboutActive,
+                isAppearanceActive = isAppearanceActive,
+                isAboutActive = isAboutActive,
+                detail = detail,
+                searchQuery = viewModel.searchQuery,
+                categories = if (route.page == SettingsPage.Directory) viewModel.categoriesAt(route.key) else emptyList(),
+                features = when (route.page) {
+                    SettingsPage.Errors -> viewModel.errorFeatures.value
+                    SettingsPage.Directory, SettingsPage.Search -> viewModel.featuresAt(route.key, isSearchActive)
+                    else -> emptyList()
+                },
+                enabledCount = viewModel.enabledCount,
+                disabledCount = viewModel.disabledCount,
+                errorCount = viewModel.errorCount,
             )
-        },
-        snackbarHost = {
-            SnackbarHost(state = snackbarHostState, modifier = Modifier.padding(horizontal = 16.dp))
-        },
-        bottomBar = {
-            if (viewModel.hasPendingChanges) {
-                Box(Modifier.background(MiuixTheme.colorScheme.surface).navigationBarsPadding()) {
-                    SaveChangesBar(pendingCount = viewModel.pendingChangeCount, onClick = onSaveClick)
-                }
+            // The fixed search field has no collapsing app bar to measure the scroll range.
+            // Attaching its unmeasured behavior would consume upward drags indefinitely.
+            val scrollBehavior = if (isSearchActive) null else {
+                MiuixScrollBehavior(viewModel.getTopBarState(pageState.animationKey))
             }
-        },
-    ) { innerPadding ->
-        AnimatedContent(
-            targetState = pageState,
-            modifier = Modifier.fillMaxSize(),
-            contentKey = { it.animationKey },
-            transitionSpec = {
-                softFadeScaleIn(0.985f, PageTransitionDurationMillis)
-                    .togetherWith(softFadeScaleOut(1f, PageTransitionDurationMillis))
-            },
-            label = "settings_page_transition",
-        ) { targetPage ->
-            val listState = remember(targetPage.animationKey) {
-                viewModel.getScrollState(targetPage.animationKey)
+            val title = when {
+                detail != null -> detail.feature.label
+                isAppearanceActive -> "主题设置"
+                isAboutActive -> "关于 ${TCQTBuild.APP_NAME}"
+                isErrorOverviewActive -> "运行异常"
+                else -> viewModel.categoryTitle(route.key)
             }
-            // Only the active page may drive the currently displayed app bar during transitions.
-            val listScrollModifier = if (scrollBehavior != null && targetPage.animationKey == pageState.animationKey) {
-                Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
-            } else Modifier
-            AdaptiveContent { sidePadding ->
-                val aboutViewport = if (targetPage.isAboutActive) Modifier
-                    .padding(top = innerPadding.calculateTopPadding()).clipToBounds() else Modifier
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize().then(aboutViewport).horizontalSafePadding()
-                        .then(listScrollModifier).overScrollVertical(),
-                    state = listState,
-                    contentPadding = PaddingValues(
-                        start = sidePadding,
-                        end = sidePadding,
-                        top = if (targetPage.isAboutActive) 8.dp else innerPadding.calculateTopPadding() + 8.dp,
-                        bottom = innerPadding.calculateBottomPadding() + 24.dp,
-                    ),
-                ) {
-                    when {
-                        targetPage.detail != null -> featureDetail(targetPage.detail, viewModel, onFeatureClick, onSelectPngIcon)
-                        targetPage.isAboutActive -> aboutPage(
-                            hostVersion = "${HookEnv.appName} ${HookEnv.versionName} (${HookEnv.versionCode}) ${PlatformTools.getHostChannel()}",
-                            frameworkName = if (HookEngineManager.isInitialized) HookEngineManager.engine.frameworkName else "未激活",
-                            titleModifier = aboutGradient?.title ?: Modifier,
-                            onSourceClick = onSourceClick,
-                            onUpdatesClick = onUpdatesClick,
-                            onUpdatesLongClick = onUpdatesLongClick,
-                            onIssueClick = onIssueClick,
-                            onGroupClick = onGroupClick,
-                        )
-                        targetPage.isAppearanceActive -> {
-                            settingsGroupTitle("外观")
-                            item(key = "theme_mode") {
-                                PreferenceSegment(first = true, last = false) {
-                                    OverlayDropdownPreference(
-                                        title = "主题模式",
-                                        items = listOf("跟随系统", "浅色模式", "深色模式"),
-                                        selectedIndex = ModuleThemeMode.entries.indexOf(themeMode),
-                                        insideMargin = SettingsRowPadding,
-                                        onSelectedIndexChange = { onThemeModeChange(ModuleThemeMode.entries[it]) },
-                                    )
+
+            val aboutGradient = if (isAboutActive) rememberAboutGradient() else null
+            val pageBackdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+            Scaffold(
+                // Cover the navigation scrim even behind the IME's transparent rounded corners.
+                modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).imePadding(),
+                containerColor = MiuixTheme.colorScheme.surface,
+                topBar = {
+                    TopBar(
+                        title = title,
+                        backdrop = pageBackdrop,
+                        showBack = true,
+                        isSearchActive = isSearchActive,
+                        searchQuery = viewModel.searchQuery,
+                        onBack = onBack,
+                        onSearchRequested = if (detail == null && !isAppearanceActive && !isAboutActive) onSearchRequested else null,
+                        onSearchClosed = onSearchClosed,
+                        onSearchQueryChange = viewModel::updateSearchQuery,
+                        isErrorOverviewActive = isErrorOverviewActive,
+                        isExportingBugReport = isExportingBugReport,
+                        onExportBugReportClick = onExportBugReportClick,
+                        scrollBehavior = scrollBehavior,
+                        compact = isAboutActive,
+                    )
+                },
+                snackbarHost = {
+                    SnackbarHost(state = snackbarHostState, modifier = Modifier.padding(horizontal = 16.dp))
+                },
+                bottomBar = {
+                    if (viewModel.hasPendingChanges) {
+                        Box(Modifier.navigationBarsPadding()) {
+                            SaveChangesBar(pendingCount = viewModel.pendingChangeCount, backdrop = pageBackdrop, onClick = onSaveClick)
+                        }
+                    }
+                },
+            ) { innerPadding ->
+                val targetPage = pageState
+                val listState = remember(route) { viewModel.getScrollState(pageState.animationKey) }
+                val listScrollModifier = if (scrollBehavior != null) {
+                    Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
+                } else Modifier
+                Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop).then(aboutGradient?.background ?: Modifier)) {
+                    AdaptiveContent { sidePadding ->
+                        val aboutViewport = if (targetPage.isAboutActive) Modifier
+                            .padding(top = innerPadding.calculateTopPadding()).clipToBounds() else Modifier
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize().then(aboutViewport).horizontalSafePadding()
+                                .then(listScrollModifier).overScrollVertical(),
+                            state = listState,
+                            contentPadding = PaddingValues(
+                                start = sidePadding,
+                                end = sidePadding,
+                                top = if (targetPage.isAboutActive) 8.dp else innerPadding.calculateTopPadding() + 8.dp,
+                                bottom = innerPadding.calculateBottomPadding() + 24.dp,
+                            ),
+                        ) {
+                            when {
+                                targetPage.detail != null -> featureDetail(targetPage.detail, viewModel, onFeatureClick, onSelectPngIcon)
+                                targetPage.isAboutActive -> aboutPage(
+                                    hostVersion = "${HookEnv.appName} ${HookEnv.versionName} (${HookEnv.versionCode}) ${PlatformTools.getHostChannel()}",
+                                    frameworkName = if (HookEngineManager.isInitialized) HookEngineManager.engine.frameworkName else "未激活",
+                                    titleModifier = aboutGradient?.title ?: Modifier,
+                                    onSourceClick = onSourceClick,
+                                    onUpdatesClick = onUpdatesClick,
+                                    onUpdatesLongClick = onUpdatesLongClick,
+                                    onIssueClick = onIssueClick,
+                                    onGroupClick = onGroupClick,
+                                )
+                                targetPage.isAppearanceActive -> {
+                                    settingsGroupTitle("主题模式")
+                                    item(key = "theme_mode") {
+                                        ThemeModePreference(themeMode, onThemeModeChange)
+                                    }
+                                    settingsGroupTitle("颜色")
+                                    item(key = "monet") {
+                                        PreferenceSegment(first = true, last = true) {
+                                            SwitchPreference(
+                                                title = "动态颜色",
+                                                summary = "使用系统壁纸配色",
+                                                checked = monetEnabled,
+                                                onCheckedChange = onMonetEnabledChange,
+                                                insideMargin = SettingsRowPadding,
+                                            )
+                                        }
+                                    }
                                 }
-                            }
-                            item(key = "monet") {
-                                PreferenceSegment(first = false, last = true) {
-                                    SwitchPreference(
-                                        title = "动态颜色",
-                                        summary = "使用系统壁纸配色",
-                                        checked = monetEnabled,
-                                        onCheckedChange = onMonetEnabledChange,
-                                        insideMargin = SettingsRowPadding,
-                                    )
-                                }
+                                else -> featureDirectory(
+                                    page = targetPage,
+                                    viewModel = viewModel,
+                                    onFeatureClick = onFeatureClick,
+                                    onBackupRestoreClick = onBackupRestoreClick,
+                                )
                             }
                         }
-                        else -> featureDirectory(
-                            page = targetPage,
-                            viewModel = viewModel,
-                            onFeatureClick = onFeatureClick,
-                            onBackupRestoreClick = onBackupRestoreClick,
-                        )
                     }
                 }
             }
@@ -370,14 +371,22 @@ private fun LazyListScope.featureDirectory(
             }
         } else if (page.features.isEmpty()) {
             item(key = "search_empty") {
-                EmptyStateCard(MiuixIcons.Search, "未找到相关功能", "换一个关键词试试")
+                EmptyStateCard(
+                    MiuixIcons.Symbol.Search,
+                    "未找到相关功能",
+                    "换一个关键词试试",
+                    animateIcon = true,
+                )
             }
         } else settingsGroupTitle("搜索结果 · ${page.features.size}")
     } else if (!page.isErrorOverviewActive && page.categories.isNotEmpty()) {
         settingsGroupTitle(if (isRoot) "功能" else "分类")
         itemsIndexed(page.categories, key = { _, category -> "category:${category.fullPath}" }) { index, category ->
             PreferenceSegment(first = index == 0, last = index == page.categories.lastIndex) {
-                CategoryCard(category) { viewModel.navigateTo(category.fullPath) }
+                CategoryCard(
+                    category,
+                    Modifier.navTransitionSource(SettingsRoute(key = category.fullPath)),
+                ) { viewModel.navigateTo(category.fullPath) }
             }
         }
     }
@@ -395,13 +404,13 @@ private fun LazyListScope.featureDirectory(
             }
         }
     } else if (page.categories.isEmpty() && !page.isSearchActive && !page.isErrorOverviewActive) {
-        item(key = "empty") { EmptyStateCard(MiuixIcons.Folder, "暂无可用内容") }
+        item(key = "empty") { EmptyStateCard(MiuixIcons.Symbol.Folder, "暂无可用内容") }
     }
     if (isRoot) {
         settingsGroupTitle("通用")
         item(key = "appearance_entry") {
             PreferenceSegment(first = true, last = false) {
-                ArrowPreference(title = "主题设置", insideMargin = SettingsRowPadding, onClick = viewModel::openAppearance)
+                ArrowPreference(title = "主题设置", modifier = Modifier.navTransitionSource(SettingsRoute(SettingsPage.Appearance)), insideMargin = SettingsRowPadding, onClick = viewModel::openAppearance)
             }
         }
         item(key = "backup_entry") {
@@ -413,6 +422,7 @@ private fun LazyListScope.featureDirectory(
             PreferenceSegment(first = false, last = true) {
                 ArrowPreference(
                     title = "关于 ${TCQTBuild.APP_NAME}",
+                    modifier = Modifier.navTransitionSource(SettingsRoute(SettingsPage.About)),
                     insideMargin = SettingsRowPadding,
                     onClick = viewModel::openAbout,
                 )

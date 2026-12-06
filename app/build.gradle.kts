@@ -4,8 +4,8 @@ import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.dsl.SigningConfig
 import com.android.build.api.variant.impl.VariantOutputImpl
 import com.google.protobuf.gradle.proto
-import com.owo233.tcqt.build.DualApkTask
 import com.owo233.tcqt.build.CompileLogShareDex
+import com.owo233.tcqt.build.DualApkTask
 import com.owo233.tcqt.build.PrepareZygiskModule
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
@@ -301,8 +301,13 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.miuix.ui)
-    implementation(libs.miuix.icons)
+    implementation(libs.miuix.icons.symbol)
     implementation(libs.miuix.preference)
+    implementation(libs.miuix.material)
+    implementation(libs.miuix.blur)
+    implementation(libs.miuix.squircle)
+    implementation(libs.miuix.glass)
+    implementation(libs.miuix.nav)
     implementation(libs.kyant0.backdrop)
     implementation(libs.kyant0.shapes)
 }

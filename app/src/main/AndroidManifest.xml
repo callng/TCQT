@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- rc04 blur declares API 33. We only record Compose layers directly; all shader effects
+         go through Glass components, whose isRuntimeShaderSupported guard supplies opaque
+         fallbacks on API 27-32. See docs/ui-guidelines.md before adding direct blur effects. -->
+    <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
 
     <application
         android:description="@string/xposed_desc"

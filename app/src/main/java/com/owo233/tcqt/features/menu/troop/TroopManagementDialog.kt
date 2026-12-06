@@ -14,16 +14,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.owo233.tcqt.ui.component.CompatibleComposeDialog
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.owo233.tcqt.ui.component.LocalUiBackdrop
+import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 
 internal class TroopManagementDialog(
     context: Context,
     private val content: @Composable (onDismiss: () -> Unit) -> Unit,
 ) : CompatibleComposeDialog(context) {
+
     @Composable
     override fun DialogContent() {
-        OverlayBottomSheet(
+        GlassBottomSheet(
             show = isVisible,
+            backdrop = LocalUiBackdrop.current,
             onDismissRequest = ::dismissWithAnimation,
             onDismissFinished = ::dismissImmediately,
             insideMargin = DpSize(0.dp, 0.dp),

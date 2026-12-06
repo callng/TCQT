@@ -6,7 +6,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -35,6 +34,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.TopAppBarState
+import top.yukonga.miuix.kmp.nav.core.navBackStackOf
 
 class SettingViewModel : ViewModel() {
 
@@ -57,26 +57,21 @@ class SettingViewModel : ViewModel() {
     var isImportingPngIcon by mutableStateOf(false)
         private set
 
-    var detailFeatureKey by mutableStateOf<String?>(null)
-        private set
+    internal val navigationStack = navBackStackOf(SettingsRoute())
+    private val currentRoute get() = navigationStack.last() as SettingsRoute
 
-    var isAppearanceActive by mutableStateOf(false)
-        private set
+    val detailFeatureKey: String?
+        get() = currentRoute.takeIf { it.page == SettingsPage.Feature }?.key
+    val isAppearanceActive get() = currentRoute.page == SettingsPage.Appearance
+    val isAboutActive get() = currentRoute.page == SettingsPage.About
+    val isErrorOverviewActive get() = currentRoute.page == SettingsPage.Errors
 
-    fun openAppearance() {
-        isAppearanceActive = true
-    }
+    fun openAppearance() { navigationStack.add(SettingsRoute(SettingsPage.Appearance)) }
+    fun openAbout() { navigationStack.add(SettingsRoute(SettingsPage.About)) }
 
-    var isAboutActive by mutableStateOf(false)
-        private set
+    internal fun feature(key: String): FeatureItemUiState? =
+        featureByKey[key]?.let(::toFeatureItemUiState)
 
-    fun openAbout() {
-        isAboutActive = true
-    }
-
-    val detailFeature: State<FeatureItemUiState?> = derivedStateOf {
-        detailFeatureKey?.let(featureByKey::get)?.let(::toFeatureItemUiState)
-    }
     private val actionErrors = mutableStateMapOf<String, FeatureErrorUiState>()
     private var errorReloadJob: Job? = null
 
@@ -99,15 +94,11 @@ class SettingViewModel : ViewModel() {
 
     // ───── Navigation ─────
 
-    /** Stack of full paths. Empty = root. */
-    private val _navStack = mutableStateListOf<String>()
-
-    /** Current full path; empty at root, e.g. "高级/过检测" at the second level. */
     val currentPath: String
-        get() = _navStack.lastOrNull().orEmpty()
+        get() = navigationStack.filterIsInstance<SettingsRoute>()
+            .last { it.page == SettingsPage.Directory }.key
 
-    val isAtRoot: Boolean
-        get() = _navStack.isEmpty()
+    val isAtRoot: Boolean get() = navigationStack.size == 1
 
     // ───── Search ─────
 
@@ -120,13 +111,10 @@ class SettingViewModel : ViewModel() {
     val isSearchActive: Boolean get() = search.active
     val searchHistory get() = search.history
 
-    var isErrorOverviewActive by mutableStateOf(false)
-        private set
-
     private val pngImport = PngImportCoordinator<Pair<ContentResolver, Uri>>(
         scope = viewModelScope,
         validKey = { key -> allFeatures.any { feature -> feature.textAreas.any { it.key == key && it.isPngIcon } } },
-        read = { (resolver, uri) ->
+        read = { [resolver, uri] ->
             withContext(Dispatchers.IO) {
                 requireNotNull(resolver.openInputStream(uri)) { "无法打开 PNG 图片" }.use(PngIconCodec::importPng)
             }
@@ -157,16 +145,6 @@ class SettingViewModel : ViewModel() {
 
     // ───── Derived state ─────
 
-    /** Categories shown at the current navigation level. */
-    val currentCategories: State<List<CategoryUiState>> = derivedStateOf {
-        buildCurrentCategories()
-    }
-
-    /** Features shown at the current level (only when it is a leaf / has direct features). */
-    val currentFeatures: State<List<FeatureItemUiState>> = derivedStateOf {
-        computeVisibleFeatureUiStates()
-    }
-
     val errorFeatures: State<List<FeatureItemUiState>> = derivedStateOf {
         allFeatures
             .filter { actionErrors.containsKey(it.key) }
@@ -174,14 +152,9 @@ class SettingViewModel : ViewModel() {
             .map(::toFeatureItemUiState)
     }
 
-    /** Page title for the current category level. */
-    val currentCategoryLabel: State<String> = derivedStateOf {
-        if (isAtRoot) "功能配置"
-        else {
-            val node = resolveNode(currentPath)
-            node?.label?.ifBlank { node.name } ?: currentPath.substringAfterLast('/')
-        }
-    }
+    internal fun categoryTitle(path: String): String =
+        if (path.isEmpty()) "设置"
+        else resolveNode(path)?.let { it.label.ifBlank { it.name } } ?: path.substringAfterLast('/')
 
     init {
         AntiRecallConfig.migrateLegacyOptions()
@@ -193,51 +166,36 @@ class SettingViewModel : ViewModel() {
     // ───── Navigation ─────
 
     fun navigateTo(fullPath: String) {
-        _navStack.add(fullPath)
+        navigationStack.add(SettingsRoute(key = fullPath))
     }
 
     fun navigateUp(): Boolean {
-        if (isAboutActive) {
-            isAboutActive = false
-            return true
-        }
-        if (isAppearanceActive) {
-            isAppearanceActive = false
-            return true
-        }
-        if (detailFeatureKey != null) {
-            detailFeatureKey = null
-            return true
-        }
-        if (isErrorOverviewActive) {
-            isErrorOverviewActive = false
-            return true
-        }
-        if (_navStack.isEmpty()) return false
-        popNavStack()
+        if (navigationStack.size == 1) return false
+        if (currentRoute.page == SettingsPage.Search) search.exit()
+        navigationStack.removeAt(navigationStack.lastIndex)
         return true
     }
 
     fun navigateToRoot() {
-        isAboutActive = false
-        isAppearanceActive = false
-        detailFeatureKey = null
-        isErrorOverviewActive = false
-        _navStack.clear()
+        search.exit()
+        navigationStack.removeRange(1, navigationStack.size)
     }
 
     fun openErrorOverview() {
         if (errorCount == 0) return
-        search.exit()
-        isErrorOverviewActive = true
+        navigationStack.add(SettingsRoute(SettingsPage.Errors))
     }
-
-    private fun popNavStack(): String = _navStack.removeAt(_navStack.lastIndex)
 
     // ───── Search ─────
 
-    fun enterSearch() = search.enter()
-    fun exitSearch() = search.exit()
+    fun enterSearch() {
+        search.enter()
+        navigationStack.add(SettingsRoute(SettingsPage.Search))
+    }
+    fun exitSearch() {
+        search.exit()
+        navigationStack.removeAll { (it as SettingsRoute).page == SettingsPage.Search }
+    }
     fun updateSearchQuery(value: String) = search.update(value)
     fun clearSearchQuery() = search.update("")
     fun addSearchHistory(query: String) = search.add(query)
@@ -246,7 +204,7 @@ class SettingViewModel : ViewModel() {
     // ───── Feature interaction ─────
 
     fun openFeatureDetails(key: String) {
-        if (featureByKey.containsKey(key)) detailFeatureKey = key
+        if (featureByKey.containsKey(key)) navigationStack.add(SettingsRoute(SettingsPage.Feature, key))
     }
 
     fun reloadActionErrors() {
@@ -267,7 +225,7 @@ class SettingViewModel : ViewModel() {
             actionErrors.clear()
             actionErrors.putAll(errors)
             if (actionErrors.keys.none(featureByKey::containsKey)) {
-                isErrorOverviewActive = false
+                navigationStack.removeAll { (it as SettingsRoute).page == SettingsPage.Errors }
             }
         }
     }
@@ -278,7 +236,7 @@ class SettingViewModel : ViewModel() {
         actionErrors.remove(key)
         reloadActionErrors()
         if (actionErrors.keys.none(featureByKey::containsKey)) {
-            isErrorOverviewActive = false
+            navigationStack.removeAll { (it as SettingsRoute).page == SettingsPage.Errors }
         }
     }
 
@@ -325,7 +283,6 @@ class SettingViewModel : ViewModel() {
 
     override fun onCleared() {
         pngImport.cancel()
-        super.onCleared()
     }
 
     fun clearAllSettings() {
@@ -358,12 +315,12 @@ class SettingViewModel : ViewModel() {
 
     // ───── Internal: category building ─────
 
-    private fun buildCurrentCategories(): List<CategoryUiState> {
+    internal fun categoriesAt(path: String): List<CategoryUiState> {
         val nodes =
-            if (isAtRoot) {
+            if (path.isEmpty()) {
                 rootNodes
             } else {
-                val node = resolveNode(currentPath) ?: return emptyList()
+                val node = resolveNode(path) ?: return emptyList()
                 node.children
             }
 
@@ -387,12 +344,12 @@ class SettingViewModel : ViewModel() {
         return node.label == feature.label
     }
 
-    private fun getCollapsedFeatureKeys(): List<String> {
+    private fun getCollapsedFeatureKeys(path: String): List<String> {
         val nodes =
-            if (isAtRoot) {
+            if (path.isEmpty()) {
                 rootNodes
             } else {
-                val node = resolveNode(currentPath) ?: return emptyList()
+                val node = resolveNode(path) ?: return emptyList()
                 node.children
             }
         return nodes.filter { isCollapsibleNode(it) }.flatMap { it.featureKeys }
@@ -445,9 +402,9 @@ class SettingViewModel : ViewModel() {
 
     // ───── Internal: feature computation ─────
 
-    private fun computeVisibleFeatureUiStates(): List<FeatureItemUiState> {
-        val keyword = searchQuery.trim()
-        if (isSearchActive && keyword.isBlank()) return emptyList()
+    internal fun featuresAt(path: String, searching: Boolean): List<FeatureItemUiState> {
+        val keyword = if (searching) searchQuery.trim() else ""
+        if (searching && keyword.isBlank()) return emptyList()
 
         if (keyword.isNotBlank()) {
             val ranked = FeatureSearch.rank(allFeatures.map {
@@ -458,8 +415,8 @@ class SettingViewModel : ViewModel() {
 
         // Normal mode: features whose categoryPath matches the current path,
         // plus features collapsed in from redundant child nodes.
-        val collapsedKeys = getCollapsedFeatureKeys()
-        val matchPath = currentPath
+        val collapsedKeys = getCollapsedFeatureKeys(path)
+        val matchPath = path
         val explicitFeatures =
             if (matchPath.isEmpty()) {
                 emptyList()

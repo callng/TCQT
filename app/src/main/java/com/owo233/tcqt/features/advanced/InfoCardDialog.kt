@@ -15,8 +15,8 @@ import com.owo233.tcqt.ui.component.CompatibleComposeDialog
 import com.owo233.tcqt.ui.component.DialogForm
 import com.owo233.tcqt.ui.component.HostDialog
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.glass.GlassTextField as TextField
 
 class InfoCardDialog(
     context: Context,

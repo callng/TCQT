@@ -25,8 +25,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.owo233.tcqt.core.command.ModuleCommandBus
-import com.owo233.tcqt.core.dexkit.DexKitScanState
 import com.owo233.tcqt.core.dexkit.DexKitScanPhase
+import com.owo233.tcqt.core.dexkit.DexKitScanState
 import com.owo233.tcqt.core.dexkit.dexKitScanClockMillis
 import com.owo233.tcqt.core.env.HookEnv
 import com.owo233.tcqt.core.env.HostBridge
@@ -35,12 +35,12 @@ import com.owo233.tcqt.core.log.Log
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.Duration.Companion.milliseconds
+import top.yukonga.miuix.kmp.glass.GlassDialogButton as Button
 
 /** Main-thread owner. The scan outlives any individual host Activity or dialog window. */
 internal class DexKitScanDialogHost(

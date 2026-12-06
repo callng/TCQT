@@ -26,13 +26,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.owo233.tcqt.ui.component.CompatibleComposeView
 import top.yukonga.miuix.kmp.basic.Badge
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
+import com.owo233.tcqt.ui.component.SymbolIcon as Icon
 
 /** QQ keeps its state and fallback click listener. */
 internal class ChatUnreadButtonView(
@@ -87,7 +87,7 @@ internal fun ChatUnreadButton(count: String, description: String, onClick: () ->
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = MiuixIcons.Basic.ArrowRight,
+                    symbol = MiuixIcons.Symbol.ChevronForward,
                     contentDescription = null,
                     modifier = Modifier.size(22.dp).rotate(90f),
                     tint = arrowColor,

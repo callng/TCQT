@@ -28,11 +28,11 @@ import com.owo233.tcqt.ui.component.ActionButton
 import com.owo233.tcqt.ui.component.AdaptiveContent
 import com.owo233.tcqt.ui.component.PreferenceSegment
 import com.owo233.tcqt.ui.component.TCQTAlertDialog
+import com.owo233.tcqt.ui.component.UiScene
 import com.owo233.tcqt.ui.component.horizontalSafePadding
 import com.owo233.tcqt.ui.theme.SettingTheme
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -40,13 +40,17 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.owo233.tcqt.ui.component.SymbolIcon as Icon
 
 class NotificationChannelManagerActivity : BaseComposeActivity() {
 
@@ -65,7 +69,7 @@ class NotificationChannelManagerActivity : BaseComposeActivity() {
                 systemDarkTheme = isDarkTheme,
             ) {
                 BackHandler { finish() }
-                NotificationChannelManagerScreen(onBack = ::finish)
+                UiScene { NotificationChannelManagerScreen(onBack = ::finish) }
             }
         }
     }
@@ -82,6 +86,7 @@ private fun NotificationChannelManagerScreen(onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
+    val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
 
     pendingDelete?.let { target ->
         TCQTAlertDialog(
@@ -110,12 +115,15 @@ private fun NotificationChannelManagerScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            GlassTopAppBar(
+                backdrop = backdrop,
+                progressiveBlur = true,
+                buttonSize = 48.dp,
                 title = "通知渠道管理",
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(MiuixIcons.Back, contentDescription = "返回")
+                    GlassIconButton(onClick = onBack) {
+                        Icon(MiuixIcons.Symbol.Back, contentDescription = "返回")
                     }
                 },
             )
@@ -125,7 +133,7 @@ private fun NotificationChannelManagerScreen(onBack: () -> Unit) {
         AdaptiveContent { sidePadding ->
             LazyColumn(
                 modifier =
-                    Modifier.fillMaxSize()
+                    Modifier.fillMaxSize().layerBackdrop(backdrop)
                         .horizontalSafePadding()
                         .nestedScroll(scrollBehavior.nestedScrollConnection)
                         .overScrollVertical(),
@@ -138,7 +146,7 @@ private fun NotificationChannelManagerScreen(onBack: () -> Unit) {
                     ),
             ) {
                 if (groups.isEmpty() && channels.isEmpty()) {
-                    item { EmptyStateCard(MiuixIcons.Delete, "暂无通知渠道") }
+                    item { EmptyStateCard(MiuixIcons.Symbol.Delete, "暂无通知渠道") }
                 }
                 groups.forEach { group ->
                     item(key = "group_${group.id}") {
@@ -205,7 +213,7 @@ private fun ChannelRow(channel: NotificationChannelCompat, onDelete: () -> Unit)
 @Composable
 private fun DeleteChannelButton(onClick: () -> Unit) {
     IconButton(onClick = onClick) {
-        Icon(MiuixIcons.Delete, contentDescription = "删除", tint = MiuixTheme.colorScheme.error)
+        Icon(MiuixIcons.Symbol.Delete, contentDescription = "删除", tint = MiuixTheme.colorScheme.error)
     }
 }
 

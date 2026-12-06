@@ -26,47 +26,47 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.owo233.tcqt.core.env.Toasts
+import com.owo233.tcqt.core.log.ActionErrorStore
 import com.owo233.tcqt.host.service.FarmAccount
 import com.owo233.tcqt.host.service.FarmAccountHost
 import com.owo233.tcqt.host.service.FarmAccountProtocol
-import com.owo233.tcqt.core.log.ActionErrorStore
 import com.owo233.tcqt.ui.component.ActionButton
 import com.owo233.tcqt.ui.component.CompatibleComposeDialog
 import com.owo233.tcqt.ui.component.DialogForm
 import com.owo233.tcqt.ui.component.HostDialog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Job
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Copy
+import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixIndication
+import com.owo233.tcqt.ui.component.SymbolIcon as Icon
+import top.yukonga.miuix.kmp.glass.GlassTextField as TextField
 
 internal class FarmAccountDialog(
     context: Context,
@@ -187,7 +187,7 @@ internal class FarmAccountDialog(
                                 useLabelAsPlaceholder = true,
                                 singleLine = true,
                                 enabled = !working,
-                                // Miuix 0.9.4 TextField uses the value/VisualTransformation API.
+                                // Keep the value overload while password masking uses VisualTransformation.
                                 visualTransformation = remember {
                                     @Suppress("DEPRECATION")
                                     PasswordVisualTransformation()
@@ -281,7 +281,7 @@ internal class FarmAccountDialog(
                                         ) {
                                             if (copyingUin == account.uin) CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
                                             else Icon(
-                                                MiuixIcons.Copy,
+                                                MiuixIcons.Symbol.Copy,
                                                 contentDescription = "复制${account.nickname.ifBlank { "QQ 账号" }}的 js_code",
                                                 tint = MiuixTheme.colorScheme.onSurfaceSecondary,
                                                 modifier = Modifier.size(20.dp),

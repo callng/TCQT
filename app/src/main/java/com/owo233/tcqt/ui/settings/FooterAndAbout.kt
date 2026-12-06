@@ -3,6 +3,7 @@ package com.owo233.tcqt.ui.settings
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,12 +23,15 @@ import com.owo233.tcqt.ui.component.horizontalSafePadding
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.owo233.tcqt.ui.component.SymbolIcon as Icon
 
 internal fun LazyListScope.aboutPage(
     hostVersion: String,
@@ -146,35 +150,42 @@ internal fun LazyListScope.aboutPage(
 
 /** A primary action measured within the page width instead of an unbounded FAB. */
 @Composable
-internal fun SaveChangesBar(pendingCount: Int, onClick: () -> Unit) {
+internal fun SaveChangesBar(pendingCount: Int, backdrop: Backdrop? = null, onClick: () -> Unit) {
     val hapticFeedback = LocalHapticFeedback.current
     AdaptiveContent { sidePadding ->
-        Button(
+        GlassFloatingToolbar(
             modifier = Modifier.fillMaxWidth().horizontalSafePadding()
                 .padding(horizontal = sidePadding, vertical = 12.dp),
-            colors = ButtonDefaults.buttonColorsPrimary(),
-            minHeight = 52.dp,
-            cornerRadius = 16.dp,
-            onClick = {
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                onClick()
-            },
+            backdrop = backdrop,
+            shape = GlassShape(24.dp),
+            outSidePadding = PaddingValues(0.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Button(
+                modifier = Modifier.fillMaxWidth().padding(6.dp),
+                colors = ButtonDefaults.buttonColorsPrimary(),
+                minHeight = 52.dp,
+                cornerRadius = 16.dp,
+                onClick = {
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                    onClick()
+                },
             ) {
-                Icon(
-                    imageVector = MiuixIcons.Ok,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MiuixTheme.colorScheme.onPrimary,
-                )
-                Text(
-                    text = "保存更改（$pendingCount）",
-                    style = MiuixTheme.textStyles.button,
-                    color = MiuixTheme.colorScheme.onPrimary,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        symbol = MiuixIcons.Symbol.Ok,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MiuixTheme.colorScheme.onPrimary,
+                    )
+                    Text(
+                        text = "保存更改（$pendingCount）",
+                        style = MiuixTheme.textStyles.button,
+                        color = MiuixTheme.colorScheme.onPrimary,
+                    )
+                }
             }
         }
     }

@@ -2,21 +2,23 @@ package com.owo233.tcqt.ui.settings
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.owo233.tcqt.ui.component.horizontalSafePadding
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Search
-import top.yukonga.miuix.kmp.icon.extended.Share
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.Share
+import com.owo233.tcqt.ui.component.SymbolIcon as Icon
 
 @Composable
 internal fun TopBar(
@@ -33,6 +35,7 @@ internal fun TopBar(
     onExportBugReportClick: () -> Unit,
     scrollBehavior: ScrollBehavior?,
     compact: Boolean = false,
+    backdrop: Backdrop? = null,
 ) {
     if (isSearchActive) {
         Box(
@@ -47,37 +50,32 @@ internal fun TopBar(
         }
         return
     }
-    if (compact) {
-        SmallTopAppBar(
-            title = title,
-            color = Color.Transparent,
-            scrollBehavior = scrollBehavior,
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(MiuixIcons.Back, contentDescription = "返回")
-                }
-            },
-        )
-        return
-    }
-    TopAppBar(
+    GlassTopAppBar(
         title = title,
+        backdrop = backdrop,
+        expandable = !compact,
+        progressiveBlur = true,
+        buttonSize = 48.dp,
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             if (showBack) {
-                IconButton(onClick = onBack) {
-                    Icon(MiuixIcons.Back, contentDescription = "返回")
+                GlassIconButton(onClick = onBack) {
+                    Icon(MiuixIcons.Symbol.Back, contentDescription = "返回")
                 }
             }
         },
         actions = {
-            if (isErrorOverviewActive) {
-                IconButton(onClick = onExportBugReportClick, enabled = !isExportingBugReport) {
-                    Icon(MiuixIcons.Share, contentDescription = "导出并分享异常报告")
+            if (isErrorOverviewActive && isExportingBugReport) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(size = 22.dp, strokeWidth = 2.dp)
+                }
+            } else if (isErrorOverviewActive) {
+                GlassIconButton(onClick = onExportBugReportClick) {
+                    Icon(MiuixIcons.Symbol.Share, contentDescription = "导出并分享异常报告")
                 }
             } else if (onSearchRequested != null) {
-                IconButton(onClick = onSearchRequested) {
-                    Icon(MiuixIcons.Search, contentDescription = "搜索")
+                GlassIconButton(onClick = onSearchRequested) {
+                    Icon(MiuixIcons.Symbol.Search, contentDescription = "搜索")
                 }
             }
         },

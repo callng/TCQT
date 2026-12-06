@@ -2,7 +2,6 @@ package com.owo233.tcqt.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -35,12 +34,12 @@ import com.owo233.tcqt.ui.settings.model.FeatureSliderUiState
 import com.owo233.tcqt.ui.settings.model.TextAreaUiState
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
-import top.yukonga.miuix.kmp.icon.extended.Report
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Report
+import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
@@ -48,6 +47,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
+import com.owo233.tcqt.ui.component.SymbolIcon as Icon
 import top.yukonga.miuix.kmp.basic.TextField as OutlinedTextField
 
 @Composable
@@ -73,6 +73,7 @@ internal fun FeatureCard(
     val titleColor = if (rowEnabled) colors.onBackground else colors.disabledOnSecondaryVariant
     val summaryColor = if (rowEnabled) colors.onSurfaceVariantSummary else colors.disabledOnSecondaryVariant
     BasicComponent(
+        modifier = if (hasDetails) Modifier.navTransitionSource(SettingsRoute(SettingsPage.Feature, item.key)) else Modifier,
         enabled = rowEnabled,
         insideMargin = SettingsRowPadding,
         onClick = onClick,
@@ -87,7 +88,7 @@ internal fun FeatureCard(
                     )
                 }
                 Icon(
-                    MiuixIcons.Basic.ArrowRight,
+                    MiuixIcons.Symbol.ChevronForward,
                     contentDescription = null,
                     modifier = Modifier.size(width = 10.dp, height = 16.dp),
                     tint = if (rowEnabled) colors.onSurfaceVariantActions else colors.disabledOnSecondaryVariant,
@@ -189,7 +190,7 @@ internal fun FeatureErrorPanel(error: FeatureErrorUiState, onClear: () -> Unit) 
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Report,
+                    symbol = MiuixIcons.Symbol.Report,
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.error,
                     modifier = Modifier.size(20.dp),
@@ -261,7 +262,8 @@ internal fun OptionGroup(
     onValueChange: (Int) -> Unit,
 ) {
     if (!group.isMulti) {
-        top.yukonga.miuix.kmp.preference.OverlayDropdownPreference(
+        top.yukonga.miuix.kmp.glass.GlassDropdownPreference(
+            backdrop = com.owo233.tcqt.ui.component.LocalUiBackdrop.current,
             title = group.title,
             items = group.options.map { it.label },
             selectedIndex = group.options.indexOfFirst { it.value == currentValue }.coerceAtLeast(0),
@@ -270,13 +272,14 @@ internal fun OptionGroup(
         )
         return
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    // Keep the row's pressed surface edge-to-edge inside PreferenceSegment's clip.
+    Column(Modifier.fillMaxWidth()) {
         if (group.title.isNotBlank()) {
             Text(
                 text = group.title,
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.onSurfaceSecondary,
-                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
             )
         }
         group.options.forEachIndexed { index, option ->
@@ -287,7 +290,7 @@ internal fun OptionGroup(
                 onCheckedChange = { checked ->
                     onValueChange(if (checked) currentValue or mask else currentValue and mask.inv())
                 },
-                insideMargin = PaddingValues(vertical = 12.dp),
+                insideMargin = SettingsRowPadding,
             )
         }
     }

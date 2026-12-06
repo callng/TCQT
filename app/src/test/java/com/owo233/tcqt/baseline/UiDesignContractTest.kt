@@ -26,7 +26,7 @@ class UiDesignContractTest {
         )
         paths.forEach { path ->
             val source = SourceScanner.stripComments(SourceScanner.read(File(root, path)))
-            assertTrue("HostDialog(" in source || "OverlayBottomSheet(" in source, "$path 缺少统一的 Miuix 弹出层")
+            assertTrue("HostDialog(" in source || "GlassBottomSheet(" in source, "$path 缺少统一的 Miuix 弹出层")
             assertTrue("::dismissImmediately" in source, "$path 缺少动画完成后的窗口释放")
             assertTrue("WindowDialog(" !in source && "AnimatedVisibility(" !in source, "$path 出现重复窗口或手写弹窗外壳")
         }

@@ -8,7 +8,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -22,7 +21,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.core.view.doOnPreDraw
@@ -39,26 +37,28 @@ import com.owo233.tcqt.core.env.copyToClipboard
 import com.owo233.tcqt.core.log.BugReportExporter
 import com.owo233.tcqt.core.log.Log
 import com.owo233.tcqt.ui.component.ActionButton
+import com.owo233.tcqt.ui.component.LocalUiBackdrop
 import com.owo233.tcqt.ui.component.TCQTAlertDialog
+import com.owo233.tcqt.ui.component.UiScene
 import com.owo233.tcqt.ui.settings.model.RestartPrompt
 import com.owo233.tcqt.ui.theme.SettingTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Backup
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Folder
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Reset
+import top.yukonga.miuix.kmp.icon.symbol.Backup
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Reset
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.owo233.tcqt.ui.component.SymbolIcon as Icon
 
 class SettingActivity : BaseComposeActivity() {
 
@@ -244,22 +244,9 @@ class SettingActivity : BaseComposeActivity() {
                     }
                 }
 
-                BackHandler {
-                    when {
-                        viewModel.isAboutActive -> viewModel.navigateUp()
-                        viewModel.isAppearanceActive -> viewModel.navigateUp()
-                        viewModel.detailFeatureKey != null -> viewModel.navigateUp()
-                        viewModel.isSearchActive -> viewModel.exitSearch()
-                        viewModel.isErrorOverviewActive -> viewModel.navigateUp()
-                        !viewModel.isAtRoot -> viewModel.navigateUp()
-                        else -> finish()
-                    }
-                }
+                BackHandler(enabled = viewModel.navigationStack.size == 1) { finish() }
 
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MiuixTheme.colorScheme.surface,
-                ) {
+                UiScene {
                     if (showClearDialog) {
                         TCQTAlertDialog(
                             onDismissRequest = { showClearDialog = false },
@@ -541,19 +528,20 @@ private fun BackupRestoreDialog(
     onClearDexKit: () -> Unit,
     onClearSettings: () -> Unit,
 ) {
-    WindowDialog(
+    GlassDialog(
+        backdrop = LocalUiBackdrop.current,
         title = "备份还原",
         show = true,
         onDismissRequest = onDismissRequest,
         insideMargin = androidx.compose.ui.unit.DpSize(0.dp, 24.dp),
     ) {
         Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
-            BackupActionRow(MiuixIcons.Backup, "备份模块设置", "导出当前配置", onBackup)
-            BackupActionRow(MiuixIcons.Folder, "选择备份目录", "更换目录并备份当前配置", onBackupWithNewDirectory)
-            BackupActionRow(MiuixIcons.Reset, "还原模块设置", "从备份文件覆盖当前配置", onRestore)
-            BackupActionRow(MiuixIcons.Refresh, "清空 DexKit 缓存", "Hook 失效时重新识别宿主方法", onClearDexKit)
+            BackupActionRow(MiuixIcons.Symbol.Backup, "备份模块设置", "导出当前配置", onBackup)
+            BackupActionRow(MiuixIcons.Symbol.Folder, "选择备份目录", "更换目录并备份当前配置", onBackupWithNewDirectory)
+            BackupActionRow(MiuixIcons.Symbol.Reset, "还原模块设置", "从备份文件覆盖当前配置", onRestore)
+            BackupActionRow(MiuixIcons.Symbol.Refresh, "清空 DexKit 缓存", "Hook 失效时重新识别宿主方法", onClearDexKit)
             BackupActionRow(
-                MiuixIcons.Delete,
+                MiuixIcons.Symbol.Delete,
                 "清空模块设置",
                 "删除全部配置并恢复默认行为",
                 onClearSettings,
@@ -565,7 +553,7 @@ private fun BackupRestoreDialog(
 
 @Composable
 private fun BackupActionRow(
-    icon: ImageVector,
+    icon: VariableSymbol,
     title: String,
     summary: String,
     onClick: () -> Unit,
@@ -576,7 +564,7 @@ private fun BackupActionRow(
         title = title,
         summary = summary,
         titleColor = BasicComponentDefaults.titleColor(color = accent),
-        startAction = { Icon(imageVector = icon, contentDescription = null, tint = accent) },
+        startAction = { Icon(symbol = icon, contentDescription = null, tint = accent) },
         onClick = onClick,
     )
 }

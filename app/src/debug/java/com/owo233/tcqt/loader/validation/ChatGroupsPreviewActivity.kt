@@ -1,7 +1,7 @@
 package com.owo233.tcqt.loader.validation
 
-import android.os.Bundle
 import android.content.pm.ActivityInfo
+import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -21,8 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.core.view.doOnPreDraw
+import androidx.core.content.edit
 import androidx.core.view.WindowCompat
+import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.owo233.tcqt.core.config.ModuleThemeMode
@@ -38,6 +39,7 @@ import com.owo233.tcqt.features.appearance.chatgroups.chatGroupTabs
 import com.owo233.tcqt.features.appearance.chatgroups.matchesChatGroup
 import com.owo233.tcqt.features.appearance.chatgroups.projectChatItems
 import com.owo233.tcqt.ui.component.CompatibleComposeView
+import com.owo233.tcqt.ui.component.UiScene
 import com.owo233.tcqt.ui.theme.SettingTheme
 import org.json.JSONObject
 import org.luckypray.dexkit.DexKitBridge
@@ -48,7 +50,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.concurrent.thread
-import androidx.core.content.edit
 
 /** Standalone synthetic UI fixture. No QQ account, settings or message database is opened. */
 class ChatGroupsPreviewActivity : ComponentActivity() {
@@ -114,42 +115,44 @@ class ChatGroupsPreviewActivity : ComponentActivity() {
             val rows = projectChatItems(chats, selected, groups, { it }, { null })
             SettingTheme(themeMode = if (intent.getBooleanExtra("dark", false)) ModuleThemeMode.Dark
                 else ModuleThemeMode.Light, monetEnabled = intent.getBooleanExtra("monet", false)) {
-                if (manage) {
-                    ChatGroupManager(groups, chats, onSave = { updated: List<CustomChatGroup> ->
-                        config = config.withGroups("preview", updated)
-                        if (!capture) preferences.edit { putString("groups", config.encode()) }
-                        if (ChatCategory.entries.none { it.id == selected } && updated.none { it.id == selected }) selected = "all"
-                    }, onClose = { manage = false }, initialGroupId = editing,
-                        initialPicker = intent.getBooleanExtra("picker", false))
-                } else Scaffold { padding ->
-                    Column(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)
-                        .padding(padding)) {
-                        Text("聊天分组预览", Modifier.padding(20.dp), style = MiuixTheme.textStyles.title3)
-                        TextField("", {}, label = "搜索", readOnly = true,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp))
-                        val previewTabs = chatGroupTabs(ChatCategory.entries, groups, config.orders["preview"].orEmpty(), chats)
-                        ChatGroupTabs(if (intent.getBooleanExtra("widefit", false)) previewTabs.take(5) else previewTabs,
-                            selected, onSelect = { selected = it }, onEdit = {
-                                editing = it; manage = true
-                            }, onDelete = { id ->
-                                config = config.withGroups("preview", groups.filterNot { it.id == id })
-                                if (selected == id) selected = "all"
-                            }, onMarkRead = { id ->
-                                chats = chats.map { if (matchesChatGroup(id, it, groups))
-                                    it.copy(unread = false) else it }
-                            },
-                            onReorder = {
-                                config = config.withOrder("preview", it)
-                                if (!capture) preferences.edit {
-                                    putString(
-                                        "groups",
-                                        config.encode()
-                                    )
+                UiScene {
+                    if (manage) {
+                        ChatGroupManager(groups, chats, onSave = { updated: List<CustomChatGroup> ->
+                            config = config.withGroups("preview", updated)
+                            if (!capture) preferences.edit { putString("groups", config.encode()) }
+                            if (ChatCategory.entries.none { it.id == selected } && updated.none { it.id == selected }) selected = "all"
+                        }, onClose = { manage = false }, initialGroupId = editing,
+                            initialPicker = intent.getBooleanExtra("picker", false))
+                    } else Scaffold { padding ->
+                        Column(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)
+                            .padding(padding)) {
+                            Text("聊天分组预览", Modifier.padding(20.dp), style = MiuixTheme.textStyles.title3)
+                            TextField("", {}, label = "搜索", readOnly = true,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp))
+                            val previewTabs = chatGroupTabs(ChatCategory.entries, groups, config.orders["preview"].orEmpty(), chats)
+                            ChatGroupTabs(if (intent.getBooleanExtra("widefit", false)) previewTabs.take(5) else previewTabs,
+                                selected, onSelect = { selected = it }, onEdit = {
+                                    editing = it; manage = true
+                                }, onDelete = { id ->
+                                    config = config.withGroups("preview", groups.filterNot { it.id == id })
+                                    if (selected == id) selected = "all"
+                                }, onMarkRead = { id ->
+                                    chats = chats.map { if (matchesChatGroup(id, it, groups))
+                                        it.copy(unread = false) else it }
+                                },
+                                onReorder = {
+                                    config = config.withOrder("preview", it)
+                                    if (!capture) preferences.edit {
+                                        putString(
+                                            "groups",
+                                            config.encode()
+                                        )
+                                    }
+                                })
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(rows, key = { it.key }) {
+                                    Text(it.title, Modifier.fillMaxWidth().padding(20.dp))
                                 }
-                            })
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(rows, key = { it.key }) {
-                                Text(it.title, Modifier.fillMaxWidth().padding(20.dp))
                             }
                         }
                     }

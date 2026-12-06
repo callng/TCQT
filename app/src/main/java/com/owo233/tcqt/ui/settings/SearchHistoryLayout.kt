@@ -1,5 +1,8 @@
 package com.owo233.tcqt.ui.settings
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,27 +11,30 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.owo233.tcqt.ui.component.TCQTPanel
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Clear
-import top.yukonga.miuix.kmp.icon.extended.Search
+import top.yukonga.miuix.kmp.icon.symbol.Clear
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.symbol.Symbol
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.math.abs
+import com.owo233.tcqt.ui.component.SymbolIcon as Icon
 
 @Composable
 internal fun SearchPromptCard() {
     EmptyStateCard(
-        icon = MiuixIcons.Search,
+        icon = MiuixIcons.Symbol.Search,
         title = "搜索模块功能",
         summary = "输入功能名称或描述",
     )
@@ -63,7 +69,7 @@ internal fun SearchHistoryLayout(
                 )
                 IconButton(onClick = onClearClick) {
                     Icon(
-                        imageVector = MiuixIcons.Clear,
+                        symbol = MiuixIcons.Symbol.Clear,
                         contentDescription = "清除搜索记录",
                         tint = MiuixTheme.colorScheme.onSurfaceSecondary,
                     )
@@ -97,10 +103,27 @@ internal fun SearchHistoryLayout(
 // ───── Search Bar ─────
 @Composable
 internal fun EmptyStateCard(
-    icon: ImageVector,
+    icon: VariableSymbol,
     title: String,
     summary: String? = null,
+    animateIcon: Boolean = false,
 ) {
+    val motion = remember(icon) { Animatable(0f) }
+    LaunchedEffect(icon, animateIcon) {
+        motion.snapTo(0f)
+        if (animateIcon) {
+            // One brief scan on entering the empty state; typing within it does not restart it.
+            // Compose's animation clock also respects the system animator duration scale.
+            motion.animateTo(0f, keyframes {
+                durationMillis = 560
+                0f at 0 using FastOutSlowInEasing
+                -1f at 160 using FastOutSlowInEasing
+                1f at 360 using FastOutSlowInEasing
+                0f at 560
+            })
+        }
+    }
+    val iconColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
     TCQTPanel(
         cornerRadius = 16.dp,
         color = MiuixTheme.colorScheme.surfaceContainer,
@@ -111,19 +134,20 @@ internal fun EmptyStateCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                contentColor = MiuixTheme.colorScheme.primary,
+            Box(
                 modifier = Modifier.size(58.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(27.dp),
-                    )
-                }
+                Symbol(
+                    symbol = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(36.dp).graphicsLayer {
+                        translationX = motion.value * 6.dp.toPx()
+                        rotationZ = motion.value * 6f
+                    },
+                    weight = { icon.defaultWeight + abs(motion.value) * 100f },
+                    tint = { iconColor },
+                )
             }
             Text(
                 text = title,
