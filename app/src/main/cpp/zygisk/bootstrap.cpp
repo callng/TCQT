@@ -33,7 +33,10 @@ bool bootstrap_payload(JNIEnv *env, const std::string &apk_path,
             LOGE("postAppSpecialize: failed to read dex from %s", apk_path.c_str());
             return false;
         }
-        loader = build_dex_classloader(env, dex_bufs);
+        // ZygiskEntry extracts APK libraries here before starting the module.
+        // Dependencies such as AndroidX graphics-path call System.loadLibrary()
+        // directly, so NativeLibs' absolute-path loading alone is insufficient.
+        loader = build_dex_classloader(env, dex_bufs, data_dir + "/files/.tcqt");
     }
     if (loader == nullptr) {
         LOGE("postAppSpecialize: failed to build InMemoryDexClassLoader");

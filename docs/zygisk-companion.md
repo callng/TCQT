@@ -93,15 +93,25 @@ test device or emulator:
 
 ~~~powershell
 ./tools/test-zygisk-companion.ps1 -Serial emulator-5556
+./tools/test-payload-classloader.ps1 -Serial emulator-5556 -Apk app/build/outputs/apk/release/TCQT-<version>.apk
 ~~~
 
-The tests cover host/user isolation, live module replacement, missing/malformed
+The companion tests cover host/user isolation, live module replacement, missing/malformed
 payload metadata, permission failures, malformed IPC, independent file cursors,
 and FD cleanup. A separate child cannot open the payload path but can read the
 companion's FD: root tests drop its UID, and unprivileged tests deny its open
 syscalls using a child-only seccomp filter.
 This validates native IPC; it does not establish successful QQ injection on the
 affected user's SELinux policy and Zygisk implementation.
+
+The payload class-loader test runs in a disposable shell process with CheckJNI.
+It reproduces `System.loadLibrary("androidx.graphics.path")` failing without a
+native search path, then uses the production `build_dex_classloader` and the
+APK's actual graphics-path library to verify resolution and loading. The loader
+passes `files/.tcqt` to the public `InMemoryDexClassLoader` library-search-path
+constructor (API 29+, within the supported API 33–37 range). Java extracts the
+libraries there before starting the module. Absolute-path preloading through
+`NativeLibs` does not supply the search path used by dependency libraries.
 
 ## Device verification
 

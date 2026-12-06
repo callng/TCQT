@@ -37,9 +37,11 @@ bool read_dex_from_apk(JNIEnv *env, const std::string &apk_path,
                        std::vector<std::vector<uint8_t>> *out);
 
 // Build an InMemoryDexClassLoader over the given dex buffers with
-// ClassLoader.getSystemClassLoader() as parent. ART copies the DEX data
-// synchronously, so the buffers only need to stay valid until this returns.
-jobject build_dex_classloader(JNIEnv *env, const std::vector<std::vector<uint8_t>> &dex_bufs);
+// ClassLoader.getSystemClassLoader() as parent and native_dir as the library
+// search path. ART copies the DEX data synchronously, so the buffers only need
+// to stay valid until this returns.
+jobject build_dex_classloader(JNIEnv *env, const std::vector<std::vector<uint8_t>> &dex_bufs,
+                             const std::string &native_dir);
 
 // Load a class via ClassLoader.loadClass(dot_name).
 jclass load_class_from_loader(JNIEnv *env, jobject loader, const char *dot_name);

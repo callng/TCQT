@@ -8,7 +8,6 @@ import android.util.Log
 import androidx.annotation.Keep
 import com.owo233.tcqt.core.env.HostTypeEnum
 import com.owo233.tcqt.core.env.NativeLibs
-import com.owo233.tcqt.core.env.ProcUtil
 import com.owo233.tcqt.core.env.TCQTBuild
 import com.owo233.tcqt.core.hook.HookEngineManager
 import com.owo233.tcqt.core.hook.hookAfter
@@ -65,8 +64,6 @@ object ZygiskEntry {
 
             val nativeDir = prepareNativeLibs(apkPath, dataDir)
             NativeLibs.register(nativeDir)
-
-            maybePreloadGraphicsPath()
 
             // 初始化 ART hook 引擎（布局探测 + 符号解析 + trampoline 池）
             if (!nativeArtInit()) {
@@ -157,11 +154,6 @@ object ZygiskEntry {
         }
 
         return outDir
-    }
-
-    private fun maybePreloadGraphicsPath() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
-        if (ProcUtil.isMain) NativeLibs.load("androidx.graphics.path")
     }
 
     private fun readTrimmed(file: File): String? =

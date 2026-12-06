@@ -284,7 +284,8 @@ bool read_dex_from_apk(JNIEnv *env, const std::string &apk_path,
     return !out->empty();
 }
 
-jobject build_dex_classloader(JNIEnv *env, const std::vector<std::vector<uint8_t>> &dex_bufs) {
+jobject build_dex_classloader(JNIEnv *env, const std::vector<std::vector<uint8_t>> &dex_bufs,
+                             const std::string &native_dir) {
     if (env == nullptr || dex_bufs.empty()) return nullptr;
 
     jclass imdcl_cls = env->FindClass("dalvik/system/InMemoryDexClassLoader");
@@ -294,7 +295,8 @@ jobject build_dex_classloader(JNIEnv *env, const std::vector<std::vector<uint8_t
         return nullptr;
     }
     jmethodID ctor = env->GetMethodID(
-            imdcl_cls, "<init>", "([Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V");
+            imdcl_cls, "<init>",
+            "([Ljava/nio/ByteBuffer;Ljava/lang/String;Ljava/lang/ClassLoader;)V");
     if (ctor == nullptr) {
         env->ExceptionClear();
         env->DeleteLocalRef(imdcl_cls);
@@ -344,7 +346,16 @@ jobject build_dex_classloader(JNIEnv *env, const std::vector<std::vector<uint8_t
         return nullptr;
     }
 
-    jobject loader = env->NewObject(imdcl_cls, ctor, buffers, parent);
+    jstring library_path = env->NewStringUTF(native_dir.c_str());
+    if (library_path == nullptr) {
+        env->ExceptionClear();
+        env->DeleteLocalRef(parent);
+        env->DeleteLocalRef(buffers);
+        env->DeleteLocalRef(imdcl_cls);
+        return nullptr;
+    }
+    jobject loader = env->NewObject(imdcl_cls, ctor, buffers, library_path, parent);
+    env->DeleteLocalRef(library_path);
     env->DeleteLocalRef(parent);
     env->DeleteLocalRef(buffers);
     env->DeleteLocalRef(imdcl_cls);
