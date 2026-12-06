@@ -26,6 +26,8 @@ object PicTypeEmoticon : Feature(
     key = "pic_type_emoticon",
     name = "以图片方式打开表情",
     desc = "可以保存一些不让保存的表情。",
+    uiSection = Section.EMOTICONS,
+    uiSectionOrder = 10,
 ), DexKitTask {
 
     private val type by multiIntOption(

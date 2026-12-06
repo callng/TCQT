@@ -36,6 +36,8 @@ object RepeatMessage : Feature(
     key = "repeat_message",
     name = "复读机 +1",
     desc = "可通过 +1 图标、长按菜单或右滑消息复读。图标默认在 200ms 内双击触发。",
+    uiSection = Section.MESSAGE_ACTIONS,
+    uiSectionOrder = 40,
 ), OnMenuBuilder {
 
     /** 装配顺序：排在 PttForward(100) 之后，决定加号菜单里的先后。 */

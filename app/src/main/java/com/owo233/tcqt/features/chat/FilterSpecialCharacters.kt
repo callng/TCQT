@@ -1,4 +1,4 @@
-package com.owo233.tcqt.features.misc
+package com.owo233.tcqt.features.chat
 
 import android.annotation.SuppressLint
 import android.graphics.Canvas
@@ -14,6 +14,7 @@ object FilterSpecialCharacters : Feature(
     key = "filter_special_characters",
     name = "过滤聊天消息特殊字符",
     desc = "将聊天消息中出现的特殊字符替换为空格。",
+    uiSection = Section.READING_AND_DISPLAY,
 ) {
 
 

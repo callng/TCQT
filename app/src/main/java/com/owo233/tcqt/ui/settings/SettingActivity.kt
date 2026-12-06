@@ -463,11 +463,11 @@ class SettingActivity : BaseComposeActivity() {
                         onBack = { if (!viewModel.navigateUp()) finish() },
                         onSearchRequested = viewModel::enterSearch,
                         onSearchClosed = viewModel::exitSearch,
-                        onIssueClick = { openUrlInDefaultBrowser(TCQTBuild.OPEN_ISSUES) },
-                        onGroupClick = { openTelegram(TCQTBuild.TG_GROUP) },
                         onSourceClick = { openUrlInDefaultBrowser(TCQTBuild.OPEN_SOURCE) },
-                        onUpdatesClick = { openUrlInDefaultBrowser(TCQTBuild.OPEN_UPDATES) },
-                        onUpdatesLongClick = { openTelegram(TCQTBuild.TG_CHANNEL) },
+                        onGitHubUpdatesClick = { openUrlInDefaultBrowser(TCQTBuild.OPEN_UPDATES) },
+                        onGitHubIssuesClick = { openUrlInDefaultBrowser(TCQTBuild.OPEN_ISSUES) },
+                        onTelegramChannelClick = { openTelegram(TCQTBuild.TG_CHANNEL) },
+                        onTelegramGroupClick = { openTelegram(TCQTBuild.TG_GROUP) },
                         onSaveClick = {
                             if (viewModel.isImportingPngIcon) {
                                 scope.launch { snackbarHostState.showSnackbar("请等待 PNG 图片读取完成") }

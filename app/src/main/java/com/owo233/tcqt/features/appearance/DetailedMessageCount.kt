@@ -1,4 +1,4 @@
-package com.owo233.tcqt.features.chat
+package com.owo233.tcqt.features.appearance
 
 // 代码来自 QAuxiliary: https://github.com/cinit/QAuxiliary
 
@@ -34,6 +34,8 @@ object DetailedMessageCount : Feature(
     key = "detailed_message_count",
     name = "详细消息数量",
     desc = "显示完整未读消息数量，不再将超过上限的数量折叠为 99+。",
+    uiSection = Section.CONVERSATION_LIST,
+    uiSectionOrder = 30,
 ), DexKitTask {
 
     override fun install() {
@@ -122,7 +124,7 @@ object DetailedMessageCount : Feature(
             if (param.args[0] !is Int) return@hookAfter
             val count = param.args[0] as Int
             if (count <= 0) return@hookAfter
-            val (mTitleBinding, unreadTv) = when {
+            val [mTitleBinding, unreadTv] = when {
                 HookEnv.requireMinQQVersion(QQVersion.QQ_9_0_0) -> Pair("e", "v")
                 HookEnv.requireMinQQVersion(QQVersion.QQ_8_9_80) -> Pair("e", "s")
                 HookEnv.requireMinQQVersion(QQVersion.QQ_8_9_70) -> Pair("e", "t")
@@ -222,7 +224,7 @@ object DetailedMessageCount : Feature(
     // ── 隐藏会话(右上角+悬浮消息列表) ────────────────────────────────
 
     private fun hookHiddenSession() {
-        val (floatViewManagerClass, msgUnreadCallbackClass) = when {
+        val [floatViewManagerClass, msgUnreadCallbackClass] = when {
             HookEnv.requireMinQQVersion(QQVersion.QQ_9_2_30) -> Pair(// 9.2.30
                 "com.tencent.mobileqq.activity.miniaio.c", "com.tencent.mobileqq.activity.miniaio.d"
             )
@@ -385,8 +387,8 @@ object DetailedMessageCount : Feature(
 
 private fun Method.matchesParams(vararg expected: Class<*>): Boolean {
     val params = parameterTypes
-    if (params.size != expected.size) return false
-    return params.indices.all { i -> params[i].isCompatibleWith(expected[i]) }
+    return params.size == expected.size
+            && params.indices.all { i -> params[i].isCompatibleWith(expected[i]) }
 }
 
 private fun Context.dp(value: Float): Int =

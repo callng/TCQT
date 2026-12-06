@@ -15,6 +15,8 @@ object FakePicSize : Feature(
     key = "fake_pic_size",
     name = "篡改图片显示大小",
     desc = "将发送的消息图片以指定的比例显示。",
+    uiSection = Section.COMPOSER,
+    uiSectionOrder = 80,
 ) {
 
     private val type by intOption(

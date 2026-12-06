@@ -13,6 +13,7 @@ object RemoveReplyMsgCheck : Feature(
     key = "remove_reply_msg_check",
     name = "移除回复消息不存在限制",
     desc = "常见于解决‘转发的聊天记录中不包含该内容’的提示，允许查看回复消息。",
+    uiSection = Section.READING_AND_DISPLAY,
     requires = Requires(host = Requires.Host.QQOnly, minQQVersion = QQVersion.QQ_9_1_75),
 ) {
 

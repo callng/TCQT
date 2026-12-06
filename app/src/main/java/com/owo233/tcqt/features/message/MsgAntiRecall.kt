@@ -22,6 +22,8 @@ object MsgAntiRecall : Feature(
     key = "msg_anti_recall",
     name = "消息防撤回",
     desc = "阻止消息被撤回后删除，需要保活进程，Native拦截方式可能并不适配所有版本，无效则改用Java拦截方式。",
+    uiSection = Section.MESSAGE_ACTIONS,
+    uiSectionOrder = 10,
     uiOrder = 1,
 ), OnAIOViewUpdate {
 

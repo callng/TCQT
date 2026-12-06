@@ -35,6 +35,8 @@ object MultiSelectRecall : Feature(
     key = "multi_select_recall",
     name = "消息多选撤回",
     desc = "启用本功能后,消息多选模式下可批量撤回选中消息,非管理员也可使用。",
+    uiSection = Section.MESSAGE_ACTIONS,
+    uiSectionOrder = 20,
 ) {
     override fun install() {
         Reflection.init()

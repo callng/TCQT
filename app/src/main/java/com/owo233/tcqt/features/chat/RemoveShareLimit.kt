@@ -1,4 +1,4 @@
-package com.owo233.tcqt.features.general
+package com.owo233.tcqt.features.chat
 
 import com.owo233.tcqt.annotations.RegisterAction
 import com.owo233.tcqt.api.Feature
@@ -21,6 +21,8 @@ object RemoveShareLimit : Feature(
     key = "remove_share_limit",
     name = "移除转发选择数量限制",
     desc = "移除转发消息时最多选择9名联系人的限制。",
+    uiSection = Section.MESSAGE_ACTIONS,
+    uiSectionOrder = 60,
 ), DexKitTask {
 
     private lateinit var friendListActivityCls: Class<*>

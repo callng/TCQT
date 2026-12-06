@@ -7,6 +7,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,10 +19,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.owo233.tcqt.core.action.ActionUiType
 import com.owo233.tcqt.core.config.ModuleThemeMode
@@ -43,6 +52,7 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 import top.yukonga.miuix.kmp.nav.core.NavCornerClipMode
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
@@ -101,11 +111,11 @@ internal fun SettingScreen(
     onBack: () -> Unit,
     onSearchRequested: () -> Unit,
     onSearchClosed: () -> Unit,
-    onIssueClick: () -> Unit,
-    onGroupClick: () -> Unit,
     onSourceClick: () -> Unit,
-    onUpdatesClick: () -> Unit,
-    onUpdatesLongClick: () -> Unit,
+    onGitHubUpdatesClick: () -> Unit,
+    onGitHubIssuesClick: () -> Unit,
+    onTelegramChannelClick: () -> Unit,
+    onTelegramGroupClick: () -> Unit,
     onSaveClick: () -> Unit,
     onBackupRestoreClick: () -> Unit,
     onSelectPngIcon: (String) -> Unit,
@@ -119,12 +129,12 @@ internal fun SettingScreen(
         transition = NavTransitions.Expansion,
         effects = NavDisplayEffects(
             cornerClipMode = NavCornerClipMode.All,
-            blockInputDuringTransition = true,
             cornerClipRadius = rememberNavSystemCornerRadius(),
             backdropColor = MiuixTheme.colorScheme.surface,
         ),
     ) {
         entry<SettingsRoute> { route ->
+            val transitionScope = LocalNavTransitionScope.current
             val isAppearanceActive = route.page == SettingsPage.Appearance
             val isAboutActive = route.page == SettingsPage.About
             val isSearchActive = route.page == SettingsPage.Search
@@ -162,11 +172,36 @@ internal fun SettingScreen(
                 else -> viewModel.categoryTitle(route.key)
             }
 
+            var aboutLinkAction by rememberSaveable { mutableStateOf<AboutLinkAction?>(null) }
+            aboutLinkAction?.let { action ->
+                AboutDestinationDialog(
+                    action = action,
+                    onDismissRequest = { aboutLinkAction = null },
+                    onGitHubClick = when (action) {
+                        AboutLinkAction.Updates -> onGitHubUpdatesClick
+                        AboutLinkAction.Feedback -> onGitHubIssuesClick
+                    },
+                    onTelegramClick = when (action) {
+                        AboutLinkAction.Updates -> onTelegramChannelClick
+                        AboutLinkAction.Feedback -> onTelegramGroupClick
+                    },
+                )
+            }
+
             val aboutGradient = if (isAboutActive) rememberAboutGradient() else null
             val pageBackdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
             Scaffold(
                 // Cover the navigation scrim even behind the IME's transparent rounded corners.
-                modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).imePadding(),
+                modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).imePadding()
+                    .pointerInput(transitionScope, viewModel) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            // Block taps while pages move, but leave drag deltas available to the list.
+                            if (transitionScope.isRunning || viewModel.navigationStack.last() != route) {
+                                down.consume()
+                            }
+                        }
+                    },
                 containerColor = MiuixTheme.colorScheme.surface,
                 topBar = {
                     TopBar(
@@ -197,15 +232,17 @@ internal fun SettingScreen(
                     }
                 },
             ) { innerPadding ->
-                val targetPage = pageState
                 val listState = remember(route) { viewModel.getScrollState(pageState.animationKey) }
                 val listScrollModifier = if (scrollBehavior != null) {
                     Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
                 } else Modifier
                 Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop).then(aboutGradient?.background ?: Modifier)) {
                     AdaptiveContent { sidePadding ->
-                        val aboutViewport = if (targetPage.isAboutActive) Modifier
+                        val aboutViewport = if (pageState.isAboutActive) Modifier
                             .padding(top = innerPadding.calculateTopPadding()).clipToBounds() else Modifier
+                        val maxCategoryTotal = pageState.categories.maxOfOrNull { it.totalFeatureCount }
+                        val categoryCountWidth = if (maxCategoryTotal == null) 0.dp
+                            else rememberCategoryCountWidth(maxCategoryTotal)
                         LazyColumn(
                             modifier = Modifier.fillMaxSize().then(aboutViewport).horizontalSafePadding()
                                 .then(listScrollModifier).overScrollVertical(),
@@ -213,23 +250,21 @@ internal fun SettingScreen(
                             contentPadding = PaddingValues(
                                 start = sidePadding,
                                 end = sidePadding,
-                                top = if (targetPage.isAboutActive) 8.dp else innerPadding.calculateTopPadding() + 8.dp,
+                                top = if (pageState.isAboutActive) 8.dp else innerPadding.calculateTopPadding() + 8.dp,
                                 bottom = innerPadding.calculateBottomPadding() + 24.dp,
                             ),
                         ) {
                             when {
-                                targetPage.detail != null -> featureDetail(targetPage.detail, viewModel, onFeatureClick, onSelectPngIcon)
-                                targetPage.isAboutActive -> aboutPage(
+                                pageState.detail != null -> featureDetail(pageState.detail, viewModel, onFeatureClick, onSelectPngIcon)
+                                pageState.isAboutActive -> aboutPage(
                                     hostVersion = "${HookEnv.appName} ${HookEnv.versionName} (${HookEnv.versionCode}) ${PlatformTools.getHostChannel()}",
                                     frameworkName = if (HookEngineManager.isInitialized) HookEngineManager.engine.frameworkName else "未激活",
                                     titleModifier = aboutGradient?.title ?: Modifier,
                                     onSourceClick = onSourceClick,
-                                    onUpdatesClick = onUpdatesClick,
-                                    onUpdatesLongClick = onUpdatesLongClick,
-                                    onIssueClick = onIssueClick,
-                                    onGroupClick = onGroupClick,
+                                    onChooseDestination = { aboutLinkAction = it },
+                                    onGroupClick = onTelegramGroupClick,
                                 )
-                                targetPage.isAppearanceActive -> {
+                                pageState.isAppearanceActive -> {
                                     settingsGroupTitle("主题模式")
                                     item(key = "theme_mode") {
                                         ThemeModePreference(themeMode, onThemeModeChange)
@@ -248,7 +283,8 @@ internal fun SettingScreen(
                                     }
                                 }
                                 else -> featureDirectory(
-                                    page = targetPage,
+                                    page = pageState,
+                                    categoryCountWidth = categoryCountWidth,
                                     viewModel = viewModel,
                                     onFeatureClick = onFeatureClick,
                                     onBackupRestoreClick = onBackupRestoreClick,
@@ -340,6 +376,7 @@ private fun LazyListScope.featureDetail(
 
 private fun LazyListScope.featureDirectory(
     page: SettingsPageContentState,
+    categoryCountWidth: Dp,
     viewModel: SettingViewModel,
     onFeatureClick: (String) -> Unit,
     onBackupRestoreClick: () -> Unit,
@@ -384,23 +421,39 @@ private fun LazyListScope.featureDirectory(
         itemsIndexed(page.categories, key = { _, category -> "category:${category.fullPath}" }) { index, category ->
             PreferenceSegment(first = index == 0, last = index == page.categories.lastIndex) {
                 CategoryCard(
-                    category,
-                    Modifier.navTransitionSource(SettingsRoute(key = category.fullPath)),
+                    category = category,
+                    countWidth = categoryCountWidth,
+                    modifier = Modifier.navTransitionSource(SettingsRoute(key = category.fullPath)),
                 ) { viewModel.navigateTo(category.fullPath) }
             }
         }
     }
     if (page.features.isNotEmpty()) {
-        if (!page.isSearchActive && !page.isErrorOverviewActive && page.categories.isNotEmpty()) settingsGroupTitle("其他功能")
-        itemsIndexed(page.features, key = { _, feature -> feature.key }) { index, feature ->
-            PreferenceSegment(first = index == 0, last = index == page.features.lastIndex) {
-                FeatureCard(
-                    item = feature,
-                    searchQuery = if (page.isSearchActive) page.searchQuery else "",
-                    onOpenDetails = { viewModel.openFeatureDetails(feature.key) },
-                    onFeatureEnabledChange = { viewModel.setFeatureEnabled(feature.key, it) },
-                    onFeatureClick = { onFeatureClick(feature.key) },
-                )
+        val sections = if (page.isSearchActive || page.isErrorOverviewActive) {
+            listOf(null to page.features)
+        } else {
+            page.features.groupBy { it.feature.section }
+                .entries.sortedBy { it.key?.ordinal ?: -1 }
+                .map { [section, features] ->
+                    if (section == null) {
+                        "其他功能".takeIf { page.categories.isNotEmpty() } to features
+                    } else {
+                        section.title to features.sortedBy { it.feature.sectionOrder }
+                    }
+                }
+        }
+        for ([title, features] in sections) {
+            if (title != null) settingsGroupTitle(title)
+            itemsIndexed(features, key = { _, feature -> feature.key }) { index, feature ->
+                PreferenceSegment(first = index == 0, last = index == features.lastIndex) {
+                    FeatureCard(
+                        item = feature,
+                        searchQuery = if (page.isSearchActive) page.searchQuery else "",
+                        onOpenDetails = { viewModel.openFeatureDetails(feature.key) },
+                        onFeatureEnabledChange = { viewModel.setFeatureEnabled(feature.key, it) },
+                        onFeatureClick = { onFeatureClick(feature.key) },
+                    )
+                }
             }
         }
     } else if (page.categories.isEmpty() && !page.isSearchActive && !page.isErrorOverviewActive) {

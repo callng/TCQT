@@ -29,6 +29,7 @@ object MiniAppRecvToLink : Feature(
     name = "小程序分享转链接（接收）",
     desc = "把聊天里的小程序分享卡片显示成标题、来源和原始链接的文本。"
             + "消息项构建时改写，卡片多的会话滑动可能掉帧。",
+    uiSection = Section.READING_AND_DISPLAY,
 ), DexKitTask {
 
     override fun install() {

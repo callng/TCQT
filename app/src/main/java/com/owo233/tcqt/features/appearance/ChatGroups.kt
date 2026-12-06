@@ -34,6 +34,8 @@ object ChatGroups : Feature(
     key = "chat_groups",
     name = "聊天分组",
     desc = "在消息页按文件夹筛选会话，支持自定义文件夹、拖动排序和批量标记已读。",
+    uiSection = Section.CONVERSATION_LIST,
+    uiSectionOrder = 10,
     requires = Requires(host = Requires.Host.QQOnly, ntOnly = true),
 ), DexKitTask {
 

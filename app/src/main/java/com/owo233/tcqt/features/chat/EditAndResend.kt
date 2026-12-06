@@ -44,6 +44,8 @@ object EditAndResend : Feature(
     key = "edit_and_resend",
     name = "消息编辑重发",
     desc = "长按菜单添加编辑功能",
+    uiSection = Section.MESSAGE_ACTIONS,
+    uiSectionOrder = 30,
 ), DexKitTask, OnMenuBuilder {
 
     /** 排在 PttForward(100)、RepeatMessage(200) 之后。 */

@@ -1,4 +1,4 @@
-package com.owo233.tcqt.features.menu
+package com.owo233.tcqt.features.chat
 
 // 思路参考自 QAuxiliary: https://github.com/cinit/QAuxiliary
 
@@ -17,6 +17,8 @@ object HideChatPanelButton : Feature(
     key = "hide_chat_panel_button",
     name = "净化输入框下的快捷按钮",
     desc = "移除聊天输入框下方的语音、相册、拍照等快捷按钮，并让剩余按钮自动重新排版。",
+    uiSection = Section.COMPOSER,
+    uiSectionOrder = 40,
 ) {
 
     // 必须声明在 `items` 之前：`items` 的 options 要用到它，普通 val 按声明顺序初始化。

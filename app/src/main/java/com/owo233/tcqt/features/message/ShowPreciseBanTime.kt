@@ -10,6 +10,8 @@ object ShowPreciseBanTime : Feature(
     key = "show_precise_ban_time",
     name = "显示精准禁言时间",
     desc = "禁言状态下在聊天页文字输入框中将替换显示精确的禁言时间，而非只显示单独的<天，分，秒>",
+    uiSection = Section.COMPOSER,
+    uiSectionOrder = 30,
 ) {
 
 

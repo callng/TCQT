@@ -15,6 +15,8 @@ object SystemEmoji : Feature(
     key = "system_emoji",
     name = "强制使用系统 Emoji",
     desc = "禁用 QQ 内置 Emoji 映射，让文本中的 Emoji 使用系统字体渲染。",
+    uiSection = Section.EMOTICONS,
+    uiSectionOrder = 50,
 ) {
 
 

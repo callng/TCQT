@@ -37,6 +37,8 @@ object LongTextAsFile : Feature(
     key = "long_text_as_file",
     name = "超长文本转文件",
     desc = "解除输入字数限制，消息超过 QQ 字数上限时自动发送为 TXT 文件。",
+    uiSection = Section.COMPOSER,
+    uiSectionOrder = 50,
     requires = Requires(host = Requires.Host.QQOnly, ntOnly = true),
 ), DexKitTask {
 

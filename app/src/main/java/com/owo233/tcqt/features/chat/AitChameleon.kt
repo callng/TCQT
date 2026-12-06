@@ -31,6 +31,7 @@ object AitChameleon : Feature(
     key = "ait_chameleon",
     name = "艾特变色龙",
     desc = "赋予群聊中 @艾特文本 点击功能，可直接跳转至该成员的群名片资料页。",
+    uiSection = Section.READING_AND_DISPLAY,
 ), OnAIOViewUpdate {
 
     /** 装配顺序：排在 ShowMsgInfo(100) / RecallHeaderTip(200) 之后。 */

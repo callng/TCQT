@@ -36,6 +36,7 @@ object ShowMsgInfo : Feature(
     key = "show_msg_info",
     name = "显示消息Seq与时间",
     desc = $$"支持占位符: ${msgSeq} (消息Seq), ${formatTime} (发送时间)",
+    uiSection = Section.READING_AND_DISPLAY,
 ), OnAIOViewUpdate {
 
     /** 装配顺序：AIO 视图装饰器里最先装配。 */
@@ -60,7 +61,7 @@ object ShowMsgInfo : Feature(
 
     private fun formatMessage(msg: MsgRecord, template: String): String {
         var result = template
-        placeholderProviders.forEach { (name, provider) ->
+        placeholderProviders.forEach { [name, provider] ->
             result = result.replace($$"${$$name}", provider(msg))
         }
         return result

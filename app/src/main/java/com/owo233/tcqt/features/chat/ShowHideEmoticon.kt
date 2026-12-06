@@ -21,6 +21,8 @@ object ShowHideEmoticon : Feature(
     key = "show_hide_emoticon",
     name = "显示隐藏表情",
     desc = "让隐藏或处于灰度中的表情强制显示到表情列表中。",
+    uiSection = Section.EMOTICONS,
+    uiSectionOrder = 30,
 ), DexKitTask {
 
 

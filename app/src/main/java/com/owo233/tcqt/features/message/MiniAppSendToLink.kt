@@ -21,6 +21,8 @@ object MiniAppSendToLink : Feature(
     key = "mini_app_send_to_link",
     name = "小程序分享转链接（发送）",
     desc = "在小程序里分享到 QQ 时，把分享卡片换成标题加原始链接的文字消息。",
+    uiSection = Section.COMPOSER,
+    uiSectionOrder = 70,
     // 分享冷启动时 JumpActivity 的 onCreate 紧跟着 Application.onCreate，装晚了就漏
 ) {
 

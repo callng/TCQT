@@ -128,8 +128,9 @@ KernelSU WebUI 显式启用 `enableEdgeToEdge(true)`，保持系统栏可见，�
   通用分组的「关于」进入独立页面。
   主题模式使用可滑动的 `GlassSegmentedTabRow`，动态颜色单独成组；控件高度随字体缩放。
   关于页的项目名、模块版本和构建时间取 `TCQTBuild`，宿主版本、渠道和注入方式集中放在这里；
-  查看源代码打开项目仓库，获取更新点击打开 GitHub CI 工作流、长按打开 CI 频道，不显示额外说明。
-  反馈问题点击打开 Issues、长按打开 Telegram 群组；其下提供独立「TG 群组」入口。
+  查看源代码打开项目仓库。「获取更新」和「反馈问题」点击后弹窗选择 GitHub 或 Telegram。
+  获取更新对应 GitHub CI 工作流和 Telegram CI 频道，反馈问题对应 GitHub Issues 和 Telegram 群组。
+  其下提供独立「Telegram 群组」入口。
   关于页不显示图标，名称与版本居中，保留连续 Preference 分组。
   背景采用 OS3 着色器与粉、紫、蓝循环配色；色块持续移动，离开前台暂停，
   关于页中央项目名取其背后的同一渐变，使用参考项目的浅／深色混色参数填充字形，随背景同步变色；
@@ -202,7 +203,8 @@ KernelSU WebUI 显式启用 `enableEdgeToEdge(true)`，保持系统栏可见，�
 宿主注入环境仍需在 QQ/TIM 实机验收，普通编译或组件预览不能代替 Hook 运行验证。
 
 独立 Debug 预览 `SettingsAboutPreviewActivity` 可用 `summary`、`dialog`、`dark`、`monet`、
-`fontScale`、`landscape`、`item` Intent 参数展示合成数据，`search`、`query`、`options` 用于输入与多选行预览，
+`fontScale`、`landscape`、`item` Intent 参数展示合成数据，`aboutAction` 可传 `Updates` 或 `Feedback`
+预览关于页的去向弹窗，`search`、`query`、`options` 用于输入与多选行预览，
 `json` 展示实际消息 JSON 查看器，`query` 可指定其初始搜索词；均不读写宿主设置；
 `ChatGroupsPreviewActivity` 提供聊天文件夹预览。预览不能代替真实导航、IME 和宿主回调验收。
 需要切换应用设置、主题或操作 UI 状态时由用户手动完成；安装、启动预览、截图和日志采集由工具执行。

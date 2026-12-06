@@ -18,6 +18,8 @@ object ReplyNoAt : Feature(
     key = "reply_no_at",
     name = "移除引用消息自动艾特",
     desc = "引用消息时不添加艾特文本。",
+    uiSection = Section.COMPOSER,
+    uiSectionOrder = 20,
 ), DexKitTask {
 
 

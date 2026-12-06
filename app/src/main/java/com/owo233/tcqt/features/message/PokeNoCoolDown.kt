@@ -11,6 +11,8 @@ object PokeNoCoolDown : Feature(
     key = "poke_no_cool_down",
     name = "戳一戳无冷却",
     desc = "移除戳一戳冷却时间(每天上限200次)。",
+    uiSection = Section.MESSAGE_ACTIONS,
+    uiSectionOrder = 70,
 ) {
 
 

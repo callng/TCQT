@@ -33,6 +33,8 @@ object PttForward : Feature(
     key = "ptt_forward",
     name = "允许转发语音消息",
     desc = "长按语音消息显示转发按钮，可以将语音消息转发给其他好友或群。",
+    uiSection = Section.MESSAGE_ACTIONS,
+    uiSectionOrder = 50,
 ), OnMenuBuilder {
 
     /** 装配顺序：排在 RepeatMessage(200) 之前，决定加号菜单里的先后。 */
@@ -64,7 +66,7 @@ object PttForward : Feature(
             "getMultiTargetWithoutDataLine" to emptyArray()
         )
 
-        methodsToHook.forEach { (methodName, params) ->
+        methodsToHook.forEach { [methodName, params] ->
             forwardBaseOption.getDeclaredMethod(methodName, *params).apply { isAccessible = true }
                 .hookBefore { param ->
                     val thisObj = param.thisObject

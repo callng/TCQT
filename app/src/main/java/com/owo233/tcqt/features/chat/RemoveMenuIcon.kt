@@ -1,4 +1,4 @@
-package com.owo233.tcqt.features.menu
+package com.owo233.tcqt.features.chat
 
 import android.view.View
 import android.view.ViewGroup
@@ -17,6 +17,8 @@ object RemoveMenuIcon : Feature(
     key = "remove_menu_icon",
     name = "移除菜单图标",
     desc = "移除消息气泡菜单中的图标。",
+    uiSection = Section.MESSAGE_ACTIONS,
+    uiSectionOrder = 90,
 ) {
 
 

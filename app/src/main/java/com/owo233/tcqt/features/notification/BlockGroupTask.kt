@@ -1,4 +1,4 @@
-package com.owo233.tcqt.features.general
+package com.owo233.tcqt.features.notification
 
 import com.owo233.tcqt.annotations.RegisterAction
 import com.owo233.tcqt.api.Feature

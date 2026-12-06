@@ -1,26 +1,29 @@
 package com.owo233.tcqt.ui.settings
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.owo233.tcqt.ui.component.TCQTPanel
 import com.owo233.tcqt.ui.settings.model.CategoryUiState
@@ -29,15 +32,7 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.AppSettings
-import top.yukonga.miuix.kmp.icon.symbol.Filter
-import top.yukonga.miuix.kmp.icon.symbol.Folder
-import top.yukonga.miuix.kmp.icon.symbol.Messages
-import top.yukonga.miuix.kmp.icon.symbol.More
-import top.yukonga.miuix.kmp.icon.symbol.NewMessage
-import top.yukonga.miuix.kmp.icon.symbol.Notifications
 import top.yukonga.miuix.kmp.icon.symbol.Report
-import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -46,39 +41,55 @@ import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.owo233.tcqt.ui.component.SymbolIcon as Icon
 
+private const val TabularFigures = "'tnum'"
+
+@Composable
+internal fun rememberCategoryCountWidth(maxTotal: Int): Dp {
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val style = MiuixTheme.textStyles.body2.copy(fontFeatureSettings = TabularFigures)
+    val digitCount = maxTotal.toString().length
+    return remember(density, measurer, style, digitCount) {
+        // Custom system fonts can still use proportional digits.
+        val width = ('0'..'9').maxOf { digit ->
+            val number = digit.toString().repeat(digitCount)
+            measurer.measure("$number/$number", style = style, maxLines = 1).size.width
+        }
+        with(density) { width.toDp() }
+    }
+}
+
 @Composable
 internal fun CategoryCard(
     category: CategoryUiState,
+    countWidth: Dp,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val symbol = when (category.fullPath.substringBefore('/')) {
-        "聊天" -> MiuixIcons.Symbol.Messages
-        "消息操作" -> MiuixIcons.Symbol.NewMessage
-        "外观" -> MiuixIcons.Symbol.Theme
-        "通知" -> MiuixIcons.Symbol.Notifications
-        "净化" -> MiuixIcons.Symbol.Filter
-        "高级" -> MiuixIcons.Symbol.AppSettings
-        "菜单与入口" -> MiuixIcons.Symbol.Folder
-        "杂项" -> MiuixIcons.Symbol.More
-        else -> MiuixIcons.Symbol.AppSettings
-    }
-    val weight by animateFloatAsState(
-        if (category.enabledCount > 0) 550f else 350f,
-        label = "category_symbol_weight",
-    )
     ArrowPreference(
         modifier = modifier,
         title = category.label,
-        summary = "已启用 ${category.enabledCount} · 共 ${category.totalFeatureCount} 项",
         insideMargin = SettingsRowPadding,
-        startAction = {
-            Box(
-                Modifier.padding(end = 12.dp).size(40.dp)
-                    .squircleSurface(MiuixTheme.colorScheme.primary.copy(alpha = 0.09f), 13.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(symbol, null, tint = MiuixTheme.colorScheme.primary, weight = weight)
+        endActions = {
+            val style = MiuixTheme.textStyles.body2
+            val color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
+                Text(
+                    text = "已启用",
+                    modifier = Modifier.alignByBaseline(),
+                    style = style,
+                    color = color,
+                    maxLines = 1,
+                )
+                Text(
+                    text = "${category.enabledCount}/${category.totalFeatureCount}",
+                    modifier = Modifier.width(countWidth).alignByBaseline(),
+                    style = style.copy(fontFeatureSettings = TabularFigures),
+                    color = color,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         },
         onClick = onClick,
@@ -150,6 +161,7 @@ internal fun FeatureSummaryCard(
         }
     }
 }
+
 @Composable
 private fun HeaderFeatureStat(
     label: String,

@@ -16,12 +16,14 @@ import com.owo233.tcqt.core.action.FeatureCategories.LABELS
  */
 object FeatureCategories {
 
+    private const val CHAT = "聊天"
+
     /** 包的最后一段 → 设置界面分类标签；键与 `features/<key>/` 目录一一对应，顺序即 [ORDER]。 */
     private val LABELS: Map<String, String> = linkedMapOf(
         "general" to "基础",
-        "chat" to "聊天",
-        "message" to "消息操作",
-        "menu" to "菜单与入口",
+        "chat" to CHAT,
+        "message" to CHAT,
+        "menu" to "菜单",
         "appearance" to "外观",
         "cleanup" to "净化",
         "advanced" to "高级",
@@ -31,7 +33,7 @@ object FeatureCategories {
     )
 
     /** 设置界面根列表的展示顺序（= [LABELS] 的声明顺序）。 */
-    val ORDER: List<String> = LABELS.values.toList()
+    val ORDER: List<String> = LABELS.values.distinct()
 
     /**
      * 包不在表内时的兜底标签，只应出现在不进设置界面的类上（例如

@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,6 +41,8 @@ import com.owo233.tcqt.ui.component.PreferenceSegment
 import com.owo233.tcqt.ui.component.TCQTAlertDialog
 import com.owo233.tcqt.ui.component.UiScene
 import com.owo233.tcqt.ui.component.horizontalSafePadding
+import com.owo233.tcqt.ui.settings.AboutDestinationDialog
+import com.owo233.tcqt.ui.settings.AboutLinkAction
 import com.owo233.tcqt.ui.settings.CategoryCard
 import com.owo233.tcqt.ui.settings.EmptyStateCard
 import com.owo233.tcqt.ui.settings.FeatureSummaryCard
@@ -54,6 +57,7 @@ import com.owo233.tcqt.ui.settings.model.CategoryUiState
 import com.owo233.tcqt.ui.settings.model.FeatureOptionGroup
 import com.owo233.tcqt.ui.settings.model.OptionItem
 import com.owo233.tcqt.ui.settings.rememberAboutGradient
+import com.owo233.tcqt.ui.settings.rememberCategoryCountWidth
 import com.owo233.tcqt.ui.theme.SettingTheme
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -166,7 +170,7 @@ class SettingsAboutPreviewActivity : ComponentActivity() {
                                 }
                                 val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
                                 var query by remember { mutableStateOf(intent.getStringExtra("query").orEmpty()) }
-                                var optionValue by remember { mutableStateOf(1) }
+                                var optionValue by remember { mutableIntStateOf(1) }
                                 var dialog by remember { mutableStateOf(intent.getBooleanExtra("dialog", false)) }
                                 if (dialog) TCQTAlertDialog(
                                     title = "设置已保存",
@@ -175,6 +179,18 @@ class SettingsAboutPreviewActivity : ComponentActivity() {
                                     confirmButton = { ActionButton(onClick = { dialog = false }) { Text("立即重启") } },
                                     dismissButton = { ActionButton(onClick = { dialog = false }) { Text("稍后") } },
                                 )
+                                var aboutLinkAction by remember {
+                                    val actionName = intent.getStringExtra("aboutAction")
+                                    mutableStateOf(AboutLinkAction.entries.firstOrNull { it.name == actionName })
+                                }
+                                aboutLinkAction?.let { action ->
+                                    AboutDestinationDialog(
+                                        action = action,
+                                        onDismissRequest = { aboutLinkAction = null },
+                                        onGitHubClick = {},
+                                        onTelegramClick = {},
+                                    )
+                                }
                                 val initialItem = intent.getIntExtra("item", 0)
                                 // A restored list and its header must start at the same scroll position.
                                 val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState(
@@ -214,6 +230,17 @@ class SettingsAboutPreviewActivity : ComponentActivity() {
                                         AdaptiveContent { sidePadding ->
                                             val aboutViewport = if (summary) Modifier else Modifier
                                                 .padding(top = padding.calculateTopPadding()).clipToBounds()
+                                            val categorySamples = listOf(
+                                                Triple("聊天", 21, 34),
+                                                Triple("高级", 6, 14),
+                                                Triple("外观", 6, 8),
+                                                Triple("净化", 6, 8),
+                                                Triple("菜单", 4, 6),
+                                                Triple("通知", 0, 5),
+                                            )
+                                            val countWidth = if (summary && !search && !options) {
+                                                rememberCategoryCountWidth(categorySamples.maxOf { it.third })
+                                            } else 0.dp
                                             LazyColumn(
                                                 modifier = Modifier.fillMaxSize().then(aboutViewport).horizontalSafePadding()
                                                     .then(if (search) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection))
@@ -259,11 +286,14 @@ class SettingsAboutPreviewActivity : ComponentActivity() {
                                                 } else if (summary) {
                                                     item { FeatureSummaryCard(enabledCount = 24, disabledCount = 63, errorCount = 0, onErrorClick = {}) }
                                                     item { SmallTitle("功能") }
-                                                    val labels = listOf("聊天", "消息操作", "外观", "净化", "高级", "通知")
-                                                    labels.forEachIndexed { index, label ->
+                                                    categorySamples.forEachIndexed { index, [label, enabled, total] ->
                                                         item {
-                                                            PreferenceSegment(first = index == 0, last = index == labels.lastIndex) {
-                                                                CategoryCard(CategoryUiState(label, label, 0, label, index, emptyList(), emptyList(), true, index + 1, 10 + index)) {}
+                                                            PreferenceSegment(first = index == 0, last = index == categorySamples.lastIndex) {
+                                                                CategoryCard(
+                                                                    category = CategoryUiState(label, label, 0, label, index, emptyList(), emptyList(), true, enabled, total),
+                                                                    countWidth = countWidth,
+                                                                    onClick = {},
+                                                                )
                                                             }
                                                         }
                                                     }
@@ -274,9 +304,7 @@ class SettingsAboutPreviewActivity : ComponentActivity() {
                                                     frameworkName = "Zygisk",
                                                     titleModifier = aboutGradient?.title ?: Modifier,
                                                     onSourceClick = {},
-                                                    onUpdatesClick = {},
-                                                    onUpdatesLongClick = {},
-                                                    onIssueClick = {},
+                                                    onChooseDestination = { aboutLinkAction = it },
                                                     onGroupClick = {},
                                                 )
                                             }

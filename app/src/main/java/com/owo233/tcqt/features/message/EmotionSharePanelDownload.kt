@@ -22,6 +22,8 @@ object EmotionSharePanelDownload : Feature(
     key = "emotion_share_panel_download",
     name = "表情分享菜单允许保存图片",
     desc = "表情分享菜单显示保存到手机选项，与《以图片方式打开表情》不能同时启用。",
+    uiSection = Section.EMOTICONS,
+    uiSectionOrder = 20,
 ), DexKitTask {
 
 

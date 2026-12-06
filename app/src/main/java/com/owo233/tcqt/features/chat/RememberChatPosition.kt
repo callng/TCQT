@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.core.view.isEmpty
 import com.owo233.tcqt.annotations.RegisterAction
 import com.owo233.tcqt.api.Feature
 import com.owo233.tcqt.api.Requires
@@ -14,8 +15,8 @@ import com.owo233.tcqt.core.config.SettingsStore
 import com.owo233.tcqt.core.dexkit.DexKitTask
 import com.owo233.tcqt.core.env.HookEnv
 import com.owo233.tcqt.core.env.toClass
-import com.owo233.tcqt.core.hook.hookBefore
 import com.owo233.tcqt.core.hook.hookAfter
+import com.owo233.tcqt.core.hook.hookBefore
 import com.owo233.tcqt.core.reflect.SearchScope
 import com.owo233.tcqt.core.reflect.Visibility
 import com.owo233.tcqt.core.reflect.findField
@@ -31,13 +32,13 @@ import java.io.File
 import java.lang.ref.WeakReference
 import java.lang.reflect.Modifier
 import java.util.WeakHashMap
-import androidx.core.view.isEmpty
 
 @RegisterAction
 object RememberChatPosition : Feature(
     key = "remember_chat_position",
     name = "记住消息位置",
     desc = "退出好友或群聊页面后，再次进入时回到上次浏览的消息位置。",
+    uiSection = Section.READING_AND_DISPLAY,
     requires = Requires(host = Requires.Host.QQOnly, ntOnly = true),
 ), DexKitTask {
 
@@ -292,7 +293,7 @@ object RememberChatPosition : Feature(
             val session = sessions[aioParam] ?: return@hookBefore
             if (session.restore != null) return@hookBefore
             val event = hook.args[0]
-            visibleMessages.remove(event)?.let { (bottom, latest) ->
+            visibleMessages.remove(event)?.let { [bottom, latest] ->
                 if (session.returnNavigation == null) {
                     val first = if (bottom.msgSeq >= session.reading.furthestVisibleSeq) {
                         session.list?.get()?.let(::readPosition)

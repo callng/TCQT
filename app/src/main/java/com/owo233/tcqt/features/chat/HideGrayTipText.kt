@@ -16,6 +16,7 @@ object HideGrayTipText : Feature(
     key = "hide_gray_tip_text",
     name = "隐藏灰色提示文本",
     desc = "隐藏聊天界面上的灰色提示文本。",
+    uiSection = Section.READING_AND_DISPLAY,
 ) {
 
     private val saveConfig by stringOption(

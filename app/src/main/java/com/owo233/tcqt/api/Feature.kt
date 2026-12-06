@@ -4,6 +4,7 @@ import android.app.Application
 import com.owo233.tcqt.core.action.ActionProcess
 import com.owo233.tcqt.core.action.ActionSpec
 import com.owo233.tcqt.core.action.ActionUiType
+import com.owo233.tcqt.core.action.FeatureSection
 import com.owo233.tcqt.core.config.Setting
 
 /**
@@ -47,6 +48,8 @@ import com.owo233.tcqt.core.config.Setting
  * @param defaultEnabled 新装用户的默认开关状态。
  * @param uiType 设置界面呈现类型。
  * @param requires 声明式可用性条件。
+ * @param uiSection 设置分类页内的分组；省略时作为无分组功能展示。
+ * @param uiSectionOrder 页内分组的行顺序，越小越靠前，相同时沿用 [uiOrder]。
  */
 abstract class Feature(
     final override val key: String,
@@ -56,6 +59,8 @@ abstract class Feature(
     defaultEnabled: Boolean = false,
     final override val uiType: ActionUiType = ActionUiType.SWITCH,
     val requires: Requires = Requires.None,
+    final override val uiSection: Section? = null,
+    final override val uiSectionOrder: Int = 1000,
     /**
      * 运行期才能确定的默认开关状态，提供时优先于 [defaultEnabled] 字面量。
      *
@@ -63,6 +68,8 @@ abstract class Feature(
      */
     private val defaultEnabledProvider: (() -> Boolean)? = null,
 ) : ActionSpec, PipelineDecorator {
+
+    typealias Section = FeatureSection
 
     /** [defaultEnabledProvider] 为 null 时使用的字面量默认值。 */
     private val defaultEnabledLiteral: Boolean = defaultEnabled

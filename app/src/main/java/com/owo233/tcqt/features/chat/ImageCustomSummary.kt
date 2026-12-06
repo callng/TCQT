@@ -17,6 +17,8 @@ object ImageCustomSummary : Feature(
     key = "image_custom_summary",
     name = "自定义图片外显文字",
     desc = "自定义消息列表中图片类型消息的外显文字。",
+    uiSection = Section.COMPOSER,
+    uiSectionOrder = 90,
     requires = Requires(ntOnly = true),
 ) {
 

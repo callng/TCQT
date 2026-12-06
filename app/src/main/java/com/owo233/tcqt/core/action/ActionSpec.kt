@@ -11,6 +11,15 @@ enum class ActionUiType {
     SWITCH, ENTRY
 }
 
+/** 设置分类页内的分组，按声明顺序展示。 */
+enum class FeatureSection(val title: String) {
+    MESSAGE_ACTIONS("消息操作"),
+    READING_AND_DISPLAY("阅读与显示"),
+    COMPOSER("输入与发送"),
+    EMOTICONS("表情与回应"),
+    CONVERSATION_LIST("会话列表与角标"),
+}
+
 typealias ActionProcess = com.owo233.tcqt.annotations.ActionProcess
 
 /**
@@ -42,6 +51,8 @@ interface ActionSpec {
     val uiTab: String
         get() = FeatureCategories.labelOf(this.javaClass.name) ?: FeatureCategories.FALLBACK
     val uiOrder: Int get() = 1000
+    val uiSection: FeatureSection? get() = null
+    val uiSectionOrder: Int get() = 1000
     val hidden: Boolean get() = false
     val defaultEnabled: Boolean get() = false
     val uiType: ActionUiType get() = ActionUiType.SWITCH

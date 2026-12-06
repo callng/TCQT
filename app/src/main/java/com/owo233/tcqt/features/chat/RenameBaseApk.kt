@@ -1,4 +1,4 @@
-package com.owo233.tcqt.features.general
+package com.owo233.tcqt.features.chat
 
 import android.content.pm.PackageManager
 import android.os.Build
@@ -26,6 +26,8 @@ object RenameBaseApk : Feature(
     key = "rename_base_apk",
     name = "重命名.apk文件",
     desc = "发送文件时自动重命名 .apk 文件，防止添加.1。",
+    uiSection = Section.COMPOSER,
+    uiSectionOrder = 60,
 ), OnAIOSendMsgBefore {
 
     /** 装配顺序：发送前管线目前只有它。 */

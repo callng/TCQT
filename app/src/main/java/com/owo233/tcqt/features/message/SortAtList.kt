@@ -13,6 +13,8 @@ object SortAtList : Feature(
     key = "sort_at_list",
     name = "优化排序@列表",
     desc = "键入'@'时重新排序成员列表，由群主·管理员·机器人·至普通群成员。",
+    uiSection = Section.COMPOSER,
+    uiSectionOrder = 10,
 ) {
 
 

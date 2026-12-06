@@ -1,6 +1,5 @@
 package com.owo233.tcqt.ui.settings
 
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,8 +16,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.owo233.tcqt.core.env.TCQTBuild
+import com.owo233.tcqt.ui.component.ActionButton
 import com.owo233.tcqt.ui.component.AdaptiveContent
 import com.owo233.tcqt.ui.component.PreferenceSegment
+import com.owo233.tcqt.ui.component.TCQTAlertDialog
 import com.owo233.tcqt.ui.component.horizontalSafePadding
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
@@ -33,14 +34,17 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.owo233.tcqt.ui.component.SymbolIcon as Icon
 
+internal enum class AboutLinkAction(val title: String) {
+    Updates("获取更新"),
+    Feedback("反馈问题"),
+}
+
 internal fun LazyListScope.aboutPage(
     hostVersion: String,
     frameworkName: String,
     titleModifier: Modifier,
     onSourceClick: () -> Unit,
-    onUpdatesClick: () -> Unit,
-    onUpdatesLongClick: () -> Unit,
-    onIssueClick: () -> Unit,
+    onChooseDestination: (AboutLinkAction) -> Unit,
     onGroupClick: () -> Unit,
 ) {
     item(key = "about_header") {
@@ -77,33 +81,25 @@ internal fun LazyListScope.aboutPage(
     item(key = "about_updates") {
         PreferenceSegment(first = false, last = false) {
             ArrowPreference(
-                title = "获取更新",
+                title = AboutLinkAction.Updates.title,
                 insideMargin = SettingsRowPadding,
-                modifier = Modifier.combinedClickable(
-                    onClick = onUpdatesClick,
-                    onLongClick = onUpdatesLongClick,
-                    onLongClickLabel = "打开 CI 频道",
-                ),
+                onClick = { onChooseDestination(AboutLinkAction.Updates) },
             )
         }
     }
     item(key = "about_feedback") {
         PreferenceSegment(first = false, last = false) {
             ArrowPreference(
-                title = "反馈问题",
+                title = AboutLinkAction.Feedback.title,
                 insideMargin = SettingsRowPadding,
-                modifier = Modifier.combinedClickable(
-                    onClick = onIssueClick,
-                    onLongClick = onGroupClick,
-                    onLongClickLabel = "打开 Telegram 群组",
-                ),
+                onClick = { onChooseDestination(AboutLinkAction.Feedback) },
             )
         }
     }
     item(key = "about_group") {
         PreferenceSegment(first = false, last = true) {
             ArrowPreference(
-                title = "TG 群组",
+                title = "Telegram 群组",
                 insideMargin = SettingsRowPadding,
                 onClick = onGroupClick,
             )
@@ -146,6 +142,39 @@ internal fun LazyListScope.aboutPage(
             )
         }
     }
+}
+
+@Composable
+internal fun AboutDestinationDialog(
+    action: AboutLinkAction,
+    onDismissRequest: () -> Unit,
+    onGitHubClick: () -> Unit,
+    onTelegramClick: () -> Unit,
+) {
+    TCQTAlertDialog(
+        title = action.title,
+        onDismissRequest = onDismissRequest,
+        confirmButton = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    primary = false,
+                    onClick = {
+                        onDismissRequest()
+                        onGitHubClick()
+                    },
+                ) { Text("GitHub") }
+                ActionButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    primary = false,
+                    onClick = {
+                        onDismissRequest()
+                        onTelegramClick()
+                    },
+                ) { Text("Telegram") }
+            }
+        },
+    )
 }
 
 /** A primary action measured within the page width instead of an unbounded FAB. */

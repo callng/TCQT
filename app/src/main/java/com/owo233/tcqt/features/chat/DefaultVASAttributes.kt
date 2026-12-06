@@ -20,6 +20,7 @@ object DefaultVASAttributes : Feature(
     key = "default_vas_attrs",
     name = "净化聊天界面装扮",
     desc = "默认禁用他人消息的个性化气泡、字体、QQ秀头像与头像挂件，若需保留特定项目（如头像挂件），请在下方勾选排除。",
+    uiSection = Section.READING_AND_DISPLAY,
     requires = Requires(ntOnly = true, host = Requires.Host.QQOnly),
 ) {
 

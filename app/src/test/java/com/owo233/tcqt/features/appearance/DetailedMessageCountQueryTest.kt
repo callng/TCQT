@@ -1,4 +1,4 @@
-package com.owo233.tcqt.features.chat
+package com.owo233.tcqt.features.appearance
 
 import org.luckypray.dexkit.query.FindClass
 import kotlin.test.Test

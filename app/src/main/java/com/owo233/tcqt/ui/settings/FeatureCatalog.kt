@@ -108,6 +108,8 @@ internal object FeatureCatalog {
                     order = action.uiOrder,
                     tab = action.uiTab.ifBlank { "基础" },
                     categoryPath = categoryPath,
+                    section = action.uiSection,
+                    sectionOrder = action.uiSectionOrder,
                     uiType = action.uiType,
                     textAreas = textAreas,
                     optionGroups = optionGroups,

@@ -18,6 +18,7 @@ object ChangePreviewTextSize : Feature(
     key = "change_preview_text_size",
     name = "修改预览字体大小",
     desc = "修改双击启动预览界面的文本字体大小, 缩小方便预览和复制。",
+    uiSection = Section.READING_AND_DISPLAY,
 ) {
 
     private val textSize by stringOption(

@@ -2,6 +2,7 @@ package com.owo233.tcqt.ui.settings.model
 
 import androidx.compose.runtime.Immutable
 import com.owo233.tcqt.core.action.ActionUiType
+import com.owo233.tcqt.core.action.FeatureSection
 import com.owo233.tcqt.ui.settings.FeatureCatalog
 
 @Immutable
@@ -12,6 +13,8 @@ data class SettingFeature(
     val order: Int,
     val tab: String,
     val categoryPath: List<String>,
+    val section: FeatureSection?,
+    val sectionOrder: Int,
     val uiType: ActionUiType,
     val textAreas: List<TextAreaField>,
     val optionGroups: List<FeatureOptionGroup>,
@@ -97,7 +100,7 @@ data class FeatureOptionGroup(
         if (!isMulti || forcedSelections.isEmpty()) return value
 
         var normalized = value
-        for ((selectedIndex, requiredIndexes) in forcedSelections) {
+        for ([selectedIndex, requiredIndexes] in forcedSelections) {
             val selectedMask = maskAt(selectedIndex) ?: continue
             if ((normalized and selectedMask) == 0) continue
 

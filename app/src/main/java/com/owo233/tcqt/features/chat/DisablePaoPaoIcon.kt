@@ -16,6 +16,7 @@ object DisablePaoPaoIcon : Feature(
     key = "disable_pao_pao_icon",
     name = "禁用泡泡图标",
     desc = "将聊天界面中的泡泡图标替换为红包图标。",
+    uiSection = Section.READING_AND_DISPLAY,
     requires = Requires(host = Requires.Host.QQOnly),
 ) {
 

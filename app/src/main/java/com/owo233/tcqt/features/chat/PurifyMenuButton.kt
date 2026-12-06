@@ -1,4 +1,4 @@
-package com.owo233.tcqt.features.menu
+package com.owo233.tcqt.features.chat
 
 import com.owo233.tcqt.annotations.RegisterAction
 import com.owo233.tcqt.api.Feature
@@ -20,6 +20,8 @@ object PurifyMenuButton : Feature(
     key = "purify_menu_button",
     name = "长按菜单按钮净化",
     desc = "隐藏长按消息菜单里指定的按钮，本模块添加的功能除外。",
+    uiSection = Section.MESSAGE_ACTIONS,
+    uiSectionOrder = 80,
     // 排在「移除菜单图标」(1000) 的下面
     uiOrder = 1005,
 ), OnMenuBuilder {
