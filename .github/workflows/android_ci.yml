@@ -157,8 +157,7 @@ jobs:
           zip=(artifacts/TCQT-zygisk-*.zip)
           python3 tools/verify-packages.py "${apk[@]}" "${zip[@]}"
 
-          python3 > media.json <<'PY'
-          import html
+          python3 > rich-message.json <<'PY'
           import json
           import os
 
@@ -182,21 +181,29 @@ jobs:
           if len(message) > 700:
               message = message[:697] + "..."
 
-          escaped_message = html.escape(message)
-          escaped_author = html.escape(author)
-          escaped_url = html.escape(commit_url, quote=True)
-
-          caption = (
-              "New push to GitHub!\n"
-              f"<pre>{escaped_message}</pre>\n"
-              f"by <code>{escaped_author}</code>\n"
-              f'See commit detail <a href="{escaped_url}">here</a>'
-          )
-
-          print(json.dumps([
-              {"type": "document", "media": "attach://apk", "caption": caption, "parse_mode": "HTML"},
-              {"type": "document", "media": "attach://module"},
-          ], ensure_ascii=False))
+          print(json.dumps({
+              "blocks": [
+                  {
+                      "type": "document",
+                      "document": {"type": "document", "media": "attach://apk"},
+                  },
+                  {
+                      "type": "document",
+                      "document": {"type": "document", "media": "attach://module"},
+                  },
+                  {"type": "paragraph", "text": "New push to GitHub!"},
+                  {"type": "pre", "text": message},
+                  {
+                      "type": "paragraph",
+                      "text": [
+                          "by ",
+                          {"type": "code", "text": author},
+                          "\nSee commit detail ",
+                          {"type": "url", "text": "here", "url": commit_url},
+                      ],
+                  },
+              ],
+          }, ensure_ascii=False))
           PY
 
           MAX_RETRIES=5
@@ -216,8 +223,8 @@ jobs:
                 --form-string "chat_id=${CHANNEL_ID}" \
                 --form "apk=@${apk[0]};type=application/vnd.android.package-archive" \
                 --form "module=@${zip[0]};type=application/zip" \
-                --form "media=<media.json" \
-                "https://api.telegram.org/bot${BOT_TOKEN}/sendMediaGroup"
+                --form "rich_message=<rich-message.json" \
+                "https://api.telegram.org/bot${BOT_TOKEN}/sendRichMessage"
             ) || http_code='000'
 
             echo "HTTP Status: $http_code"
