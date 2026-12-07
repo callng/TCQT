@@ -38,10 +38,8 @@
 
 ### 安装
 
-1. 下载 `TCQT-<版本>-release.apk`（见下方编译产物，或到 CI 构建中获取）。
-2. 该文件是**双格式包**：直接安装即为 Xposed 模块 ；
-   如需 Zygisk 模式，把它改名为 `.zip`，
-   在 Magisk / KernelSU / APatch 应用中选择「从本地安装」刷入，然后重启。
+1. 从 CI 下载 `TCQT-zygisk-<版本>.zip`。使用 LSPosed 时，请下载并安装同一构建的 `TCQT-<版本>-release.apk`。
+2. 在 Magisk / KernelSU / APatch 应用中选择「从本地安装」，刷入 Zygisk ZIP，按管理器提示重启。
 3. 在宿主 QQ/TIM 的设置中进入 **TCQT** 页面进行功能配置。
    Zygisk 模式不要求安装 TCQT App；配置与 LSPosed 模式相同，存储在宿主数据目录。
 4. 完全结束后台 QQ / TIM 进程并重新启动，功能即生效。
@@ -131,6 +129,7 @@ DexKit 缓存分区、扫描及清空规则见 [DexKit 缓存说明](DEXKIT.md)�
 | JDK         | **21** （由项目 toolchain 强制要求） |
 | Android SDK | compileSdk 37、minSdk 27             |
 | Git         | 用于生成版本号（提交数 + 短哈希）    |
+| Python 3    | Zygisk 打包使用标准库 `lzma`         |
 
 > 请确保 `local.properties` 中的 `sdk.dir` 指向有效的 Android SDK 路径。  
 > 以下命令在 Windows 下请使用 `gradlew.bat`，macOS / Linux 下使用 `./gradlew`。
@@ -167,24 +166,15 @@ KEY_PASSWORD=your_key_password \
 ./gradlew :app:assembleRelease
 ```
 
-> 未配置发布签名时，双格式 Release 使用本机调试证书，仅供本地验证；正式发布需提供签名配置。CI 环境通过以上变量注入证书。
+> Xposed Release APK 和 Zygisk ZIP 内的 `main.apk` 共用发布签名。也可在 Android Studio 的 Generate Signed App Bundle or APK 中选择发布密钥。缺少签名配置时，Release 构建会失败。
 
-### 编译 Zygisk 模块（可选）
+### 单独构建一种模式
 
-`assembleDebug` / `assembleRelease` 产出的 APK 本身就是**双格式 APK**：
-既是可安装的 APK，也是 Magisk / KernelSU 可刷入的模块 ZIP（改名 `.zip` 即可刷入），
-Android Studio 里直接 Build / Generate Signed APK 也会得到同样的双格式产物。
-
-如需额外的 `.zip` 文件，可执行：
+`assembleDebug` 和 `assembleRelease` 各生成一份 Xposed APK 和一份 Zygisk ZIP。只需要其中一种时可运行对应的任务。
 
 ```bash
+./gradlew :app:assembleXposedRelease
 ./gradlew :app:packageZygiskModule
-```
-
-它会复制 release 双格式 APK 到：
-
-```
-app/build/outputs/zygisk/TCQT-zygisk-<版本>.zip   # 双格式 APK 的 .zip 副本
 ```
 
 ### Zygisk 原生回归测试
@@ -200,18 +190,18 @@ Windows 下可使用项目指定的 NDK，在明确指定的 Android 测试设�
 
 ### 产物输出
 
-编译完成后，APK 输出到以下目录：
+| 模式 | Release 产物 |
+|---|---|
+| Xposed / LSPosed | `app/build/outputs/apk/xposed/release/TCQT-<版本>-release.apk` |
+| Zygisk | `app/build/outputs/zygisk/release/TCQT-zygisk-<版本>.zip` |
 
-```
-app/build/outputs/apk/debug/    # 调试版本（TCQT-<版本>-debug.apk，双格式）
-app/build/outputs/apk/release/  # 发布版本（TCQT-<版本>-release.apk，双格式）
-```
+Debug 产物位于对应的 `debug/` 目录，文件名以 `-debug` 标记。APK 使用 Android 原生打包和签名。模块 ZIP 在外层保留安装入口，载荷、注入库和 WebUI 共用一个 XZ 压缩流（LZMA2，64 MiB 字典）。
 
 ### 清理构建
 
 设置页、宿主弹窗和 WebUI 的开发约定见 [界面设计规范](docs/ui-guidelines.md)。
 
-模块边界与运行时序见 [架构文档](ARCHITECTURE.md)；新增功能、自动化检查、双格式包校验和互斥设备测试见 [开发指南](DEVELOPMENT.md)。[功能示例](examples/SampleFeature.kt) 会随 Debug 构建实际编译，默认不注册。
+模块边界与运行时序见 [架构文档](ARCHITECTURE.md)；新增功能、自动化检查、产物校验和互斥设备测试见 [开发指南](DEVELOPMENT.md)。[功能示例](examples/SampleFeature.kt) 会随 Debug 构建实际编译，默认不注册。
 
 ```bash
 ./gradlew clean :app:assembleDebug

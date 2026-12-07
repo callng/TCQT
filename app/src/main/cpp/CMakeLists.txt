@@ -27,7 +27,10 @@ function(tcqt_configure_native_target target)
             COMMAND ${CMAKE_STRIP} --strip-unneeded $<TARGET_FILE:${target}>)
 endfunction()
 
-add_subdirectory(zygisk)
+option(TCQT_BUILD_ZYGISK "Build the Zygisk module injector" ON)
+if(TCQT_BUILD_ZYGISK)
+    add_subdirectory(zygisk)
+endif()
 add_subdirectory(recall)
 
 # GetSign JNI scanner, also used outside Zygisk mode.

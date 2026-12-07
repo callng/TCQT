@@ -1,11 +1,8 @@
-import com.android.build.api.artifact.ArtifactTransformationRequest
 import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.dsl.ApplicationExtension
-import com.android.build.api.dsl.SigningConfig
-import com.android.build.api.variant.impl.VariantOutputImpl
+import com.android.build.gradle.tasks.PackageApplication
 import com.google.protobuf.gradle.proto
 import com.owo233.tcqt.build.CompileLogShareDex
-import com.owo233.tcqt.build.DualApkTask
 import com.owo233.tcqt.build.PrepareZygiskModule
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
@@ -121,20 +118,14 @@ extensions.configure<ApplicationExtension> {
         buildConfigField("String", "TG_GROUP", "\"astcqt\"")
     }
 
-    fun SigningConfig.applyEnvKeystore() {
+    val releaseSigning = signingConfigs.create("release") {
         if (!keystorePath.isNullOrBlank()) {
             storeFile = file(keystorePath)
             storePassword = System.getenv("KEYSTORE_PASSWORD")
             keyAlias = System.getenv("KEY_ALIAS")
             keyPassword = System.getenv("KEY_PASSWORD")
         }
-    }
-
-    signingConfigs {
-        create("ci") {
-            applyEnvKeystore()
-            enableV2Signing = true
-        }
+        enableV2Signing = true
     }
 
     buildFeatures {
@@ -142,15 +133,26 @@ extensions.configure<ApplicationExtension> {
         compose = true
     }
 
+    flavorDimensions += "loader"
+    productFlavors {
+        create("xposed") {
+            dimension = "loader"
+            isDefault = true
+            externalNativeBuild.cmake.arguments += "-DTCQT_BUILD_ZYGISK=OFF"
+            externalNativeBuild.cmake.targets += listOf("tcqtmem", "tcqtrecall")
+        }
+        create("zygisk") {
+            dimension = "loader"
+            externalNativeBuild.cmake.targets += listOf("tcqtmem", "tcqtrecall", "tcqtzygisk")
+        }
+    }
+
     buildTypes {
         debug {
-            signingConfig =
-                if (keystorePath.isNullOrBlank()) signingConfigs.getByName("debug")
-                else signingConfigs.getByName("ci")
+            if (!keystorePath.isNullOrBlank()) signingConfig = releaseSigning
         }
         release {
-            signingConfig =
-                if (keystorePath.isNullOrBlank()) null else signingConfigs.getByName("ci")
+            signingConfig = releaseSigning
             optimization {
                 enable = true
                 keepRules {
@@ -214,14 +216,15 @@ extensions.configure<ApplicationExtension> {
     }
 }
 
-androidComponents {
-    onVariants { variant ->
-        variant.outputs.forEach { output ->
-            if (output is VariantOutputImpl) {
-                output.outputFileName =
-                    "${rootProject.name}-${appVersionName}-${variant.buildType}.apk"
-            }
-        }
+androidComponents.onVariants(androidComponents.selector().withFlavor("loader" to "xposed")) { variant ->
+    variant.outputs.forEach { output ->
+        output.outputFileName.set("${rootProject.name}-$appVersionName-${variant.buildType}.apk")
+    }
+}
+
+androidComponents.onVariants { variant ->
+    variant.hostTests.values.forEach { test ->
+        test.configureTestTask { it.systemProperty("tcqt.test.variant", variant.name) }
     }
 }
 
@@ -268,8 +271,8 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit)
 
-    compileOnly(libs.libxposed.api)
-    compileOnly(libs.xposed.api)
+    add("xposedCompileOnly", libs.libxposed.api)
+    add("xposedCompileOnly", libs.xposed.api)
 
     ksp(projects.libs.processor)
 
@@ -312,37 +315,18 @@ dependencies {
     implementation(libs.kyant0.shapes)
 }
 
-abstract class TransformDualApkTask : DualApkTask() {
-    @get:Internal abstract val transformationRequest: Property<ArtifactTransformationRequest<TransformDualApkTask>>
-    @TaskAction fun transform() {
-        initializeOutput()
-        transformationRequest.get().submit(this) { packArtifact(File(it.outputFile)) }
-    }
-}
-
-// AGP owns SDK/tool versions and the raw APK; all variants share typed packaging tasks.
 val sdkDirectory = androidComponents.sdkComponents.sdkDirectory
-val androidDsl = extensions.getByType<ApplicationExtension>()
+val buildToolsVersion = extensions.getByType<ApplicationExtension>().buildToolsVersion
 val osName = providers.systemProperty("os.name").get().lowercase()
 val executableSuffix = if (osName.contains("win")) ".exe" else ""
 // Android NDK's macOS bundle is darwin-x86_64 (also on Apple Silicon).
 val ndkHost = when { osName.contains("win") -> "windows-x86_64"; osName.contains("mac") -> "darwin-x86_64"; else -> "linux-x86_64" }
-val toolDirectory = sdkDirectory.map { it.dir("build-tools/${androidDsl.buildToolsVersion}") }
-val injectedStore = providers.gradleProperty("android.injected.signing.store.file").orNull
-val envStore = providers.environmentVariable("KEYSTORE_PATH").orNull
-val signingStore = (injectedStore ?: envStore)?.takeIf { it.isNotBlank() }
-val debugStore = File(providers.systemProperty("user.home").get(), ".android/debug.keystore")
-val packagingKeystore = signingStore?.let { file(it) } ?: debugStore
-fun signingValue(injectedName: String, envName: String, fallback: String): String = when {
-    injectedStore != null -> providers.gradleProperty(injectedName).getOrElse("")
-    envStore != null -> providers.environmentVariable(envName).getOrElse("")
-    else -> fallback
-}
+val toolDirectory = sdkDirectory.map { it.dir("build-tools/$buildToolsVersion") }
 
 // Keep diagnostics usable even when main.apk is missing, stale or cannot load.
 // Compile the same Java source without the app's dependencies or R8 output.
 val compileLogShareJava = tasks.register<JavaCompile>("compileLogShareJava") {
-    source("src/main/java/com/owo233/tcqt/loader/zygisk/LogShare.java")
+    source("src/logshare/java/com/owo233/tcqt/loader/zygisk/LogShare.java")
     classpath = files(androidComponents.sdkComponents.bootClasspath)
     destinationDirectory.set(layout.buildDirectory.dir("log-share/classes"))
     javaCompiler.set(javaToolchains.compilerFor { languageVersion.set(JavaLanguageVersion.of(21)) })
@@ -361,9 +345,24 @@ val compileLogShareDex = tasks.register<CompileLogShareDex>("compileLogShareDex"
     outputDirectory.set(layout.buildDirectory.dir("log-share/dex"))
 }
 
-androidComponents.onVariants { variant ->
+androidComponents.onVariants(androidComponents.selector().withFlavor("loader" to "zygisk")) { variant ->
     val capitalized = variant.name.replaceFirstChar { it.uppercase() }
-    val prepare = tasks.register<PrepareZygiskModule>("prepareZygiskModule$capitalized") {
+    val buildType = checkNotNull(variant.buildType)
+    val typeName = buildType.replaceFirstChar { it.uppercase() }
+    // XZ compresses the original DEX/resources together with the native libraries.
+    variant.packaging.dex.useLegacyPackaging.set(false)
+    variant.androidResources.noCompress.add("")
+    variant.outputs.forEach { it.outputFileName.set("main.apk") }
+    val payloadDirectory = layout.buildDirectory.dir("intermediates/zygiskPayload/$buildType")
+    // AGP registers its default APK location after onVariants has returned.
+    afterEvaluate {
+        tasks.named<PackageApplication>("package$capitalized") {
+            outputDirectory.set(payloadDirectory)
+            ideModelOutputFile.set(payloadDirectory.map { it.file("output-metadata.json") })
+        }
+    }
+
+    val prepare = tasks.register<PrepareZygiskModule>("prepareZygiskModule$typeName") {
         group = "zygisk"
         dependsOn("externalNativeBuild$capitalized", ":webui:assembleWebUi")
         templateDirectory.set(layout.projectDirectory.dir("src/main/zygisk-template"))
@@ -375,34 +374,26 @@ androidComponents.onVariants { variant ->
         versionCode.set(appVersionCode)
         outputDirectory.set(layout.buildDirectory.dir("zygisk-module-${variant.name}"))
     }
-    val dual = tasks.register<TransformDualApkTask>("buildDualApk$capitalized") {
+    val stagedModule = prepare.flatMap { it.outputDirectory }
+    val payload = variant.artifacts.get(SingleArtifact.APK).map { it.file("main.apk") }
+    val packager = rootProject.layout.projectDirectory.file("tools/package-zygisk.py")
+    val suffix = if (buildType == "release") "" else "-$buildType"
+    val moduleZip = layout.buildDirectory.file("outputs/zygisk/$buildType/TCQT-zygisk-$appVersionName$suffix.zip")
+    val archive = tasks.register<Exec>("packageZygiskModule$typeName") {
         group = "zygisk"
-        description = "Build signed dual-format ${variant.name} APK"
-        moduleDirectory.set(prepare.flatMap { it.outputDirectory })
-        zipalign.set(toolDirectory.map { it.file("zipalign$executableSuffix") })
-        apksignerJar.set(toolDirectory.map { it.file("lib/apksigner.jar") })
-        javaExecutable.set(File(System.getProperty("java.home"), "bin/java$executableSuffix"))
-        keystore.set(packagingKeystore)
-        keyAlias.set(signingValue("android.injected.signing.key.alias", "KEY_ALIAS", "androiddebugkey"))
-        storePassword.set(signingValue("android.injected.signing.store.password", "KEYSTORE_PASSWORD", "android"))
-        keyPassword.set(signingValue("android.injected.signing.key.password", "KEY_PASSWORD", "android"))
+        description = "Package the $buildType Zygisk module with XZ/LZMA2"
+        inputs.file(packager)
+        inputs.file(payload)
+        inputs.dir(stagedModule)
+        outputs.file(moduleZip)
+        executable(if (osName.contains("win")) "python" else "python3")
+        argumentProviders.add(CommandLineArgumentProvider {
+            listOf(packager.asFile, stagedModule.get().asFile, payload.get().asFile, moduleZip.get().asFile)
+                .map { it.absolutePath }
+        })
     }
-    val transformation = variant.artifacts.use(dual)
-        .wiredWithDirectories(DualApkTask::getInputApkDirectory, DualApkTask::getOutputApkDirectory)
-        .toTransformMany(SingleArtifact.APK)
-    dual.configure {
-        transformationRequest.set(transformation)
-    }
+    tasks.matching { it.name == "assemble$capitalized" }.configureEach { dependsOn(archive) }
 }
 
 tasks.register("prepareZygiskModule") { group = "zygisk"; dependsOn("prepareZygiskModuleRelease") }
-tasks.register("buildDualApk") { group = "zygisk"; dependsOn("buildDualApkRelease") }
-val packageZygiskModule = tasks.register<Copy>("packageZygiskModule") {
-    group = "zygisk"
-    description = "Copy the dual-format release APK byte-for-byte to a flashable ZIP"
-    dependsOn("buildDualApkRelease")
-    from(layout.buildDirectory.file("outputs/apk/release/TCQT-$appVersionName-release.apk"))
-    into(layout.buildDirectory.dir("outputs/zygisk"))
-    rename(".*[.]apk", "TCQT-zygisk-$appVersionName.zip")
-}
-tasks.named("assemble") { dependsOn(packageZygiskModule) }
+tasks.register("packageZygiskModule") { group = "zygisk"; dependsOn("packageZygiskModuleRelease") }

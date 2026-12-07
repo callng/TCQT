@@ -18,13 +18,13 @@ Kotlin 测试库和 `protoc` 优先从 Google 的 Maven Central 镜像解析，�
 .\gradlew.bat :app:packageZygiskModule
 ```
 
-所有输出 APK 都是双格式。Debug 自动使用调试证书。发布时配置 `KEYSTORE_PATH`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`，或使用 Android Studio 注入的签名配置；没有发布证书时，双格式 Release 回退到本机调试证书，仅供本地测试，不能作为官方签名发布。
+`assembleDebug` 和 `assembleRelease` 各生成两份产物。`assembleXposedRelease` 单独构建 Xposed APK，`packageZygiskModule` 单独构建 Zygisk Release ZIP。ZIP 打包需要 Python 3 及其标准库 `lzma`。Debug 默认使用调试证书。Release 要求通过 `KEYSTORE_PATH`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD` 或 Android Studio 的签名向导提供发布密钥，两个模式共用该签名。
 
 输出位置：
 
-- `app/build/outputs/apk/{debug,release}/TCQT-<版本>-<类型>.apk`
-- `app/build/outputs/zygisk/TCQT-zygisk-<版本>.zip`
-- 原始 AGP APK：`app/build/intermediates/apk/<类型>/package<类型首字母大写>/`，仅供包内容比对。
+- Xposed APK `app/build/outputs/apk/xposed/<类型>/TCQT-<版本>-<类型>.apk`
+- Zygisk ZIP `app/build/outputs/zygisk/release/TCQT-zygisk-<版本>.zip`，Debug 产物位于 `debug/` 并带 `-debug` 后缀。
+- Zygisk 内部载荷 `app/build/intermediates/zygiskPayload/<类型>/main.apk`，用于模块打包和载荷回归。
 
 版本来自根脚本的基础版本、Git 提交数与短哈希。未提交的源码修改不会改变版本号；验证部署时还要比较包和原生库哈希。
 
@@ -50,7 +50,7 @@ Kotlin 测试库和 `protoc` 优先从 Google 的 Maven Central 镜像解析，�
 .\gradlew.bat :libs:core:test :libs:core:jar
 
 # 与 PR 门禁相同的检查；Debug 构建也编译示例
-.\gradlew.bat :libs:core:test :libs:processor:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --configuration-cache
+.\gradlew.bat :libs:core:test :libs:processor:test :app:testXposedDebugUnitTest :app:lintXposedDebug :app:lintZygiskDebug :app:assembleDebug --configuration-cache
 
 # 真实 KSP 正反例、多轮和增量编译
 python tools/test-action-processor.py
@@ -73,15 +73,15 @@ Zygisk 安装/分享脚本回归：`bash tools/test-zygisk-install.sh` 和 `bash
 分享入口由 `:app:compileLogShareDex` 独立编译，在 `main.apk` 缺失或损坏时也能导出诊断。
 实际 Android 验收仍需检查 MediaStore 附件和系统分享面板；主机脚本测试不代替设备验证。
 
-测试报告在 `app/build/reports/tests/`、`libs/core/build/reports/tests/`、`libs/processor/build/reports/tests/`；lint 报告在 `app/build/reports/lint-results-debug.html`。两项带前序阶段条件的 app 测试当前跳过，不能将跳过算作通过。门禁工作流见 [.github/workflows/checks.yml](.github/workflows/checks.yml)。
+测试报告在 `app/build/reports/tests/`、`libs/core/build/reports/tests/`、`libs/processor/build/reports/tests/`；lint 报告在 `app/build/reports/lint-results-<variant>.html`。两项带前序阶段条件的 app 测试当前跳过，不能将跳过算作通过。门禁工作流见 [.github/workflows/checks.yml](.github/workflows/checks.yml)。
 
 ## APK 与 ZIP 校验
 
 ```powershell
-python tools/verify-dual-apk.py <双格式.apk> --raw <原始AGP.apk> --zip <Zygisk.zip>
+python tools/verify-packages.py <Xposed.apk> <Zygisk.zip>
 ```
 
-把占位符换为真实路径，Debug 不提供 Release ZIP 参数。脚本检查 APK 条目与原包一致、双格式模块条目、ZIP 等同性、local extra field 长度和原生库 16 KiB 对齐。打包任务使用固定的 DOS 时间、`zipalign -P 16`，并在签名后验证 V2 签名和对齐。Linux CI 在上传前另运行 `unzip -t`，发布任务下载后再验证一次；失败时保留原始解析错误。签名和对齐通过不代表宿主运行通过。
+传入同一次构建的两个文件。脚本读取两套 DEX，核对入口隔离、模块文件和 SHA-256，并检查 XZ 流使用 LZMA2 和 64 MiB 字典。Release CI 上传前会用 `apksigner verify --print-certs` 分别验证 Xposed APK 和从最终 ZIP 解出的 `main.apk`，要求两者的签名证书 SHA-256 均匹配发布密钥库中选定的证书，再用 `zipalign -c -P 16 4` 检查 Xposed APK 的原生库对齐。
 
 ## 设备测试与模式互斥
 

@@ -25,17 +25,15 @@ internal object SourceScanner {
         File(repoRoot, "app/src/main/java/com/owo233/tcqt")
     }
 
-    /** KSP 生成的注册清单；若不存在则给出可执行的修复指引，而不是让断言空转。 */
+    /** 当前被测变体的 KSP 注册清单。 */
     val generatedActionList: File by lazy {
+        val variant = System.getProperty("tcqt.test.variant")
         val f = File(
             repoRoot,
-            "app/build/generated/ksp/debug/kotlin/com/owo233/tcqt/generated/GeneratedActionList.kt"
+            "app/build/generated/ksp/$variant/kotlin/com/owo233/tcqt/generated/GeneratedActionList.kt"
         )
         if (!f.isFile) {
-            error(
-                "缺少 KSP 生成物 ${f.path}。先执行 `./gradlew :app:kspDebugKotlin` 再跑单元测试" +
-                        "含本测试以生成物为权威注册来源，见基线 §5.1 计数口径）。"
-            )
+            error("缺少 $variant 的 KSP 注册清单 ${f.path}")
         }
         f
     }

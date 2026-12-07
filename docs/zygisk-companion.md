@@ -93,7 +93,7 @@ test device or emulator:
 
 ~~~powershell
 ./tools/test-zygisk-companion.ps1 -Serial emulator-5556
-./tools/test-payload-classloader.ps1 -Serial emulator-5556 -Apk app/build/outputs/apk/release/TCQT-<version>.apk
+./tools/test-payload-classloader.ps1 -Serial emulator-5556 -Apk app/build/intermediates/zygiskPayload/release/main.apk
 ~~~
 
 The companion tests cover host/user isolation, live module replacement, missing/malformed
@@ -115,7 +115,7 @@ libraries there before starting the module. Absolute-path preloading through
 
 ## Device verification
 
-The injector library changes, so install the rebuilt dual-format package and
+The injector library changes, so install the rebuilt Zygisk module ZIP and
 reboot the device. Then start QQ/TIM and export the module's WebUI logs.
 Expected checkpoints are companion ready, session start, and the subsequent
 Java/host bootstrap messages. Failures report the companion stage and errno;

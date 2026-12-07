@@ -12,7 +12,7 @@ TCQT 将同一套 QQ/TIM 功能运行在 LSPosed 和 Zygisk 两种入口下。�
 | `:libs:processor`   | KSP 注册验证和确定性清单生成                                | 构建期使用；不进入 APK                              |
 | `:libs:qqinterface` | 编译所需的 QQ 类桩                                          | app 使用 `compileOnly`；运行时由宿主提供            |
 | `:webui`            | 校验并暂存离线 HTML/CSS/JS                                  | 无 Node 构建依赖；资源预算 64 KiB                   |
-| `buildSrc`          | 类型化的原生模块暂存与双格式 APK 打包任务                   | Gradle 构建逻辑                                     |
+| `buildSrc`          | Zygisk 模块暂存、独立诊断 DEX 编译                          | Gradle 构建逻辑                                     |
 
 `:libs:core` 可以单独执行 `test` 和 `jar`，不执行 app 编译任务。源码沿用 `com.owo233.tcqt.core.*` 包名，避免因模块迁移更改调用方。需要 Android 存储、ClassLoader 或主线程的适配器仍在 app 的 `core/` 中。
 
@@ -81,6 +81,6 @@ Zygisk 仅接受 Android 13–17（API 33–37），在安装器、specializatio
 
 ## 产物与验证边界
 
-`SingleArtifact.APK` 由共用 `TransformDualApkTask` 转为双格式包：APK 条目和刷机模块条目并列，不嵌套 payload APK。任务保留原 AGP APK，使用配置的 SDK/NDK 工具 strip、zipalign、V2 签名；Zygisk ZIP 是 Release 双格式 APK 的字节相同副本。
+`xposed` 和 `zygisk` 产品风味各自编译入口并共用功能源码。AGP 直接输出 Xposed APK。Zygisk 的 AGP 载荷保留未压缩的 DEX 和资源，打包脚本把它与注入库、脚本和 WebUI 写入同一个 `module.tar.xz`（LZMA2，64 MiB 字典）。模块管理器从标准 ZIP 外层读取 `module.prop` 和安装入口，安装脚本解压运行文件并校验载荷及注入库的 SHA-256。
 
 检查分成 JVM 状态/协议测试、app 架构与行为测试、真实 KSP 编译、原生 IPC/内存测试和互斥的 XP/Zygisk 设备测试。命令见 [DEVELOPMENT.md](DEVELOPMENT.md)，当前设备验证覆盖 Android 17 arm64、QQ 9.3.70 和 TIM 4.1.0；不代表所有 Android/OEM/宿主版本都已验证。

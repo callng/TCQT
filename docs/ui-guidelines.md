@@ -30,7 +30,7 @@ WebUI 主题颜色集中在 CSS 变量；内容宽度上限 800px，手机边距
 KernelSU WebUI 显式启用 `enableEdgeToEdge(true)`，保持系统栏可见，以管理器注入的安全区变量
 避让状态栏、导航栏和横屏缺口，浏览器 `env()` 仅作回退。外部链接由模块脚本调用前台用户的
 默认浏览器，不能依赖 WebView 的 A 标签或 `target="_blank"`。
-`:webui:assembleWebUi` 检查 HTML/CSS/JS/SVG 总量不超过 64 KiB，并自动合并进双格式 APK。
+`:webui:assembleWebUi` 检查 HTML/CSS/JS/SVG 总量不超过 64 KiB，并把资源暂存供 Zygisk ZIP 打包。
 构建不需要 Node/npm；勿提交 `webui/build/`。`UiLayout.kt` / `UiDialog.kt` 仅供 Android 使用。
 日志导出应打开系统分享面板，附件使用 MediaStore `content://` 和临时读取授权，禁止共享 `file://`。
 `share-logs.sh` 在 root 下收集日志，独立的 `logshare.dex` 以 shell UID 调用 Android 分享；
@@ -194,7 +194,7 @@ KernelSU WebUI 显式启用 `enableEdgeToEdge(true)`，保持系统栏可见，�
 提交前运行：
 
 ```powershell
-.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+.\gradlew.bat :app:assembleDebug :app:testXposedDebugUnitTest :app:lintXposedDebug :app:lintZygiskDebug
 ```
 
 设备验收覆盖浅色、深色、Monet、横屏/窄窗口、大字体、键盘打开、长说明和长日志；

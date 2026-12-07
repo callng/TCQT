@@ -43,6 +43,8 @@ interface IHookEngine {
     val frameworkVersionCode: Long
     val bridgeClass: Class<*>?
 
+    fun onApplicationCreate() {}
+
     fun hookBefore(method: Member, priority: Int = 50, callback: (HookParam) -> Unit): Unhook
     fun hookAfter(method: Member, priority: Int = 50, callback: (HookParam) -> Unit): Unhook
     fun hookReplace(method: Member, priority: Int = 50, callback: (Chain) -> Any?): Unhook

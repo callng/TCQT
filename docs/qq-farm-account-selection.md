@@ -261,7 +261,7 @@ custom_session → hook_ready → script_received → script_transformed
 
 ```powershell
 $env:TCQT_FARM_GAME_DIR = '<包含 game.js 与 subContext.js 的本地目录>'
-.\gradlew.bat :app:testDebugUnitTest --tests 'com.owo233.tcqt.host.service.Farm*Test' --rerun --configuration-cache
+.\gradlew.bat :app:testXposedDebugUnitTest --tests 'com.owo233.tcqt.host.service.Farm*Test' --rerun --configuration-cache
 node --test tools/test-farm-custom-friends.cjs tools/test-farm-custom-friends-fixture.cjs
 ```
 

@@ -21,48 +21,44 @@ TCQT provides message anti-recall and other features for QQ/TIM Android (NT arch
 ## Build Commands
 
 ```bash
-# Build debug APK (automatic debug certificate)
+# Build the debug Xposed APK and Zygisk ZIP
 ./gradlew :app:assembleDebug
 
-# Build release APK (configure release credentials for distribution)
+# Build both release artifacts (configure signing credentials for distribution)
 ./gradlew :app:assembleRelease
 
 # Build both
 ./gradlew :app:assembleDebug :app:assembleRelease
 
 # JVM tests, architecture checks, lint and the compiled Debug example
-./gradlew :libs:core:test :libs:processor:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --configuration-cache
+./gradlew :libs:core:test :libs:processor:test :app:testXposedDebugUnitTest :app:lintXposedDebug :app:lintZygiskDebug :app:assembleDebug --configuration-cache
 
 # Compile real KSP positive/negative, multi-round and incremental fixtures
 python tools/test-action-processor.py
 
-# Build Zygisk module ZIP (Magisk/KernelSU; a copy of the dual-format release APK)
+# Build only the release Zygisk module ZIP
 ./gradlew :app:packageZygiskModule
 
-# Build dual-format APK for a specific build type (.apk installs, rename to .zip to flash)
-./gradlew :app:buildDualApkRelease
-./gradlew :app:buildDualApkDebug
+# Build only the release Xposed APK
+./gradlew :app:assembleXposedRelease
 
 # Clean build
 ./gradlew clean :app:assembleDebug
 ```
 
-Output APKs: `app/build/outputs/apk/{debug,release}/TCQT-*.apk` (dual-format: installable APK + flashable Zygisk module in one file, no nested payload APK)
-Output Zygisk module: `app/build/outputs/zygisk/TCQT-zygisk-*.zip` (byte-identical copy of the dual-format release APK)
-
-Raw AGP APKs remain in `app/build/intermediates/apk/<variant>/package<Variant>/` and must not be distributed as dual packages.
-`SingleArtifact.APK` is transformed by `TransformDualApkTask`; install and IDE consumers use the transformed artifact.
-Shared packaging implementation lives in `buildSrc/`. Signing precedence is Android Studio injected settings,
-environment settings, then the local debug keystore. Without release credentials the dual release package uses
-the debug certificate, so it is suitable for local validation only. Tool versions come from the configured AGP SDK/NDK.
-Package content checks: `python tools/verify-dual-apk.py <dual.apk> --raw <raw.apk> --zip <module.zip>`;
-also run the configured SDK's `apksigner verify`, `zipalign -c -P 16 4`, and Linux `unzip -t`.
+AGP produces the Xposed APK under `app/build/outputs/apk/xposed/<buildType>/`.
+Flashable Zygisk ZIPs are under `app/build/outputs/zygisk/<buildType>/`.
+The Zygisk payload is an intermediate at `app/build/intermediates/zygiskPayload/<buildType>/main.apk`.
+Both release APKs require signing credentials from Android Studio or the environment. Debug builds default to the local debug keystore.
+Run `python tools/verify-packages.py <xposed.apk> <module.zip>` to check both packages,
+Release CI verifies both APK signatures against the configured release certificate and runs `zipalign -c -P 16 4` on the Xposed APK.
 
 ## Requirements
 
 - **JDK 21** (enforced via toolchain)
 - **Android SDK** with compileSdk 37, minSdk 27
 - **Git** required for version generation (commit count + short hash)
+- **Python 3** with the standard `lzma` module for Zygisk packaging
 - `local.properties` must point to valid `sdk.dir`
 
 ## Project Structure
@@ -78,18 +74,21 @@ app/                    # Main module (com.owo233.tcqt)
 │   │   │   ├── core/       # Android adapters, configuration, runtime services
 │   │   │   ├── features/   # Hook implementations, categorized by package
 │   │   │   ├── host/       # QQ/TIM capabilities and type adapters
-│   │   │   ├── loader/     # Xposed entry points (legacy + modern + zygisk)
+│   │   │   ├── loader/     # Shared module startup and process guard
 │   │   │   └── ui/         # Compose settings UI and parasitic Activity
 │   │   └── top/artmoe/inao/# QQ protobuf message models
 │   ├── proto/         # Protobuf definitions
 │   └── zygisk-template/ # Magisk/KernelSU module template for Zygisk mode
+├── src/xposed/         # Xposed manifest, discovery metadata, legacy and modern loaders
+├── src/zygisk/         # Zygisk payload entry and hook engine
+└── src/logshare/       # Standalone diagnostic DEX source
 libs/
 ├── annotations/        # @RegisterAction annotation
 ├── core/               # Pure JVM protocol, DEX policies, Hook/startup state
 ├── processor/          # KSP code generator
 └── qqinterface/        # QQ class stubs (compileOnly)
 webui/                 # Offline WebUI validation/staging
-buildSrc/              # Typed dual-format package tasks
+buildSrc/              # Native module staging and standalone diagnostic DEX compilation
 examples/              # Compiled Debug-only examples; registration disabled
 ```
 
@@ -132,18 +131,13 @@ QQ runs multiple processes. Hooks specify which process(es) to run in:
 
 ### Zygisk Mode (no Xposed framework needed)
 
-TCQT can also run by injecting into QQ/TIM through a Zygisk module
-(`./gradlew :app:buildDualApkRelease` or `:app:packageZygiskModule`). The build
-emits a **dual-format package** (FunBox-style): one file that is simultaneously
-an installable APK and a flashable Zygisk module zip — the module files
-(`customize.sh`, `module.prop`, `zygisk/arm64-v8a.so`, `META-INF/...`) sit at the
-zip root next to the APK entries (`classes*.dex`, `AndroidManifest.xml`, ...).
-No payload APK is nested inside, keeping the package ≈ the plain APK size.
-Architecture:
+`./gradlew :app:packageZygiskModule` builds the flashable release module.
+The ZIP root holds `customize.sh`, `module.prop`, the `META-INF` installer entry points,
+and a single `module.tar.xz` stream (LZMA2, 64 MiB dictionary, CRC32).
 
-- `app/src/main/zygisk-template/customize.sh` — `SKIPUNZIP=1`; extracts only the
-  module files (incl. `webroot/*`) and stages the whole `$ZIPFILE` (which is
-  the APK itself) under `/data/adb/tcqt/pending/<sha256>.apk`. `payload.sha256`
+- `app/src/main/zygisk-template/customize.sh` extracts the module runtime,
+  verifies the payload and injector hashes and stages the inner `main.apk`
+  under `/data/adb/tcqt/pending/<sha256>.apk`. `payload.sha256`
   in the module selects the exact package. `post-fs-data.sh` publishes it as
   `/data/adb/tcqt/main.apk` and records the boot ID plus embedded injector identity.
   `cpp/cmake/InjectorIdentity.cmake` hashes normalized Zygisk native sources,
@@ -238,13 +232,9 @@ Architecture:
 - Module template at `app/src/main/zygisk-template/`; the staging task pulls
   the current build's `libtcqtzygisk.so` from the CMake obj output
   (`intermediates/cmake/<variant>/obj`) and strips it with the NDK's
-  `llvm-strip` into `zygisk/arm64-v8a.so`. The injector is excluded from the
-  APK's `lib/` (`packaging.jniLibs.excludes`) and from `ZygiskEntry.loadNativeLibs`
-  — it is compiled only for the module, never shipped inside the APK.
-  `buildDualApk*` merge the staged module files into the signed APK, re-zip
-  (`.so` under `lib/` + `resources.arsc` STORED), `zipalign -p 4` and re-sign
-  (v2 only; debug keystore fallback). `packageZygiskModule` just copies the
-  dual-format release APK to `outputs/zygisk/TCQT-zygisk-*.zip`.
+  `llvm-strip` into `zygisk/arm64-v8a.so`. `tools/package-zygisk.py` puts the
+  stripped library, standalone diagnostics, WebUI, shell scripts and Zygisk payload
+  in one XZ stream. The payload stores its DEX and resources uncompressed for XZ.
 
 Native implementation code in cpp/zygisk/ uses namespace tcqt::zygisk.
 The framework header in zygisk/api/zygisk.hpp retains its upstream

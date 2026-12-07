@@ -71,52 +71,53 @@ jobs:
           chmod +x ./gradlew
 
           ./gradlew \
-            :app:packageZygiskModule \
+            :app:assembleRelease \
             --stacktrace \
             --build-cache \
             -Dorg.gradle.vfs.watch=false \
             -Dorg.gradle.configuration-cache=false
 
-          ZIP_FILE=$( \
-            find app/build/outputs/zygisk \
-              -type f \
-              -name '*.zip' \
-              -print \
-              -quit \
-          )
-
-          if [ -z "$ZIP_FILE" ] || [ ! -f "$ZIP_FILE" ]; then
-            echo "::error::没有找到 Zygisk 模块 ZIP 文件"
-            exit 1
-          fi
-
-          APK_FILE=$(find app/build/outputs/apk/release -name '*.apk' -type f -print -quit)
-          RAW_APK_FILE=$(find app/build/intermediates/apk/release/packageRelease -name '*.apk' -type f -print -quit)
-          python3 tools/verify-dual-apk.py "$APK_FILE" --raw "$RAW_APK_FILE" --zip "$ZIP_FILE"
-          unzip -tq "$ZIP_FILE"
-
-          echo "ZIP_FILE=$ZIP_FILE" >> "$GITHUB_ENV"
-          echo "Zygisk 模块 ZIP: $ZIP_FILE"
+          apk=(app/build/outputs/apk/xposed/release/TCQT-*-release.apk)
+          zip=(app/build/outputs/zygisk/release/TCQT-zygisk-*.zip)
+          python3 tools/verify-packages.py "${apk[@]}" "${zip[@]}"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          unzip -p "${zip[0]}" module.tar.xz | tar -xJO main.apk > "$RUNNER_TEMP/main.apk"
+          expected=$(keytool -exportcert -keystore keystore.jks -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)
+          for package in "${apk[0]}" "$RUNNER_TEMP/main.apk"; do
+            actual=$("$signer" verify --print-certs "$package" | awk '/^(V[0-9.]+ )?Signer.* certificate SHA-256 digest:/ {print $NF}' | sort -u)
+            if [[ "$actual" != "$expected" ]]; then
+              echo "::error::Unexpected signing certificate for $(basename "$package"): $actual (expected $expected)"
+              exit 1
+            fi
+          done
+          "$(dirname "$signer")/zipalign" -c -P 16 4 "${apk[0]}"
+          printf 'APK_FILE=%s\nZIP_FILE=%s\n' "${apk[0]}" "${zip[0]}" >> "$GITHUB_ENV"
 
       - name: Show Artifacts SHA256
         run: |
           set -euo pipefail
-
-          zip_sha256=$(sha256sum "$ZIP_FILE" | cut -d ' ' -f 1)
 
           {
             echo "### Build Success :rocket:"
             echo
             echo "| Type | SHA256 |"
             echo "|:----:|:-------|"
-            echo "| Zygisk Module | \`$zip_sha256\` |"
+            echo "| Xposed APK | \`$(sha256sum "$APK_FILE" | cut -d ' ' -f1)\` |"
+            echo "| Zygisk ZIP | \`$(sha256sum "$ZIP_FILE" | cut -d ' ' -f1)\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Release Artifact
+      - name: Upload Xposed APK
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.APK_FILE }}
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload Zygisk ZIP
         uses: actions/upload-artifact@v7
         with:
           path: ${{ env.ZIP_FILE }}
-          name: TCQT-zygisk-${{ github.sha }}
+          archive: false
           if-no-files-found: error
 
   upload-telegram:
@@ -136,6 +137,8 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: artifacts
+          merge-multiple: true
+          skip-decompress: true
 
       - name: Prepare and Upload Release to Telegram
         env:
@@ -150,45 +153,13 @@ jobs:
         run: |
           set -euo pipefail
 
-          # download-artifact 已经把 Artifact 内容直接下载到了 artifacts/
-          zip_file=$( \
-            find artifacts \
-              -type f \
-              -name 'TCQT-zygisk-*.zip' \
-              -print \
-              -quit
-          )
+          apk=(artifacts/TCQT-*-release.apk)
+          zip=(artifacts/TCQT-zygisk-*.zip)
+          python3 tools/verify-packages.py "${apk[@]}" "${zip[@]}"
 
-          echo "Build ZIP: $zip_file"
-
-          if [ -z "$zip_file" ] || [ ! -f "$zip_file" ]; then
-            echo "::error::没找到 Zygisk 模块 ZIP 文件"
-            exit 1
-          fi
-
-          # 重命名为 .apk
-          apk_file="${zip_file%.zip}.apk"
-          mv "$zip_file" "$apk_file"
-
-          if [ ! -f "$apk_file" ]; then
-            echo "::error::重命名失败: $apk_file"
-            exit 1
-          fi
-
-          # Keep parser errors visible if a downloaded package fails validation.
-          python3 tools/verify-dual-apk.py "$apk_file"
-          if ! unzip -tq "$apk_file"; then
-            echo "::error::重命名后的 APK 不是有效 ZIP/APK"
-            exit 1
-          fi
-
-          echo "Final APK: $apk_file"
-          echo "Size: $(du -h "$apk_file" | cut -f1)"
-          echo "SHA256: $(sha256sum "$apk_file" | cut -d ' ' -f1)"
-          file "$apk_file"
-
-          python3 > caption.txt <<'PY'
+          python3 > media.json <<'PY'
           import html
+          import json
           import os
 
           message = os.environ.get("COMMIT_MESSAGE", "").strip()
@@ -222,12 +193,11 @@ jobs:
               f'See commit detail <a href="{escaped_url}">here</a>'
           )
 
-          print(caption)
+          print(json.dumps([
+              {"type": "document", "media": "attach://apk", "caption": caption, "parse_mode": "HTML"},
+              {"type": "document", "media": "attach://module"},
+          ], ensure_ascii=False))
           PY
-
-          echo "Telegram caption:"
-          cat caption.txt
-          echo
 
           MAX_RETRIES=5
           RETRY_DELAY=5
@@ -244,10 +214,10 @@ jobs:
                 --output response.json \
                 --write-out '%{http_code}' \
                 --form-string "chat_id=${CHANNEL_ID}" \
-                --form "document=@${apk_file};type=application/vnd.android.package-archive" \
-                --form "caption=<caption.txt" \
-                --form-string "parse_mode=HTML" \
-                "https://api.telegram.org/bot${BOT_TOKEN}/sendDocument"
+                --form "apk=@${apk[0]};type=application/vnd.android.package-archive" \
+                --form "module=@${zip[0]};type=application/zip" \
+                --form "media=<media.json" \
+                "https://api.telegram.org/bot${BOT_TOKEN}/sendMediaGroup"
             ) || http_code='000'
 
             echo "HTTP Status: $http_code"

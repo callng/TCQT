@@ -31,13 +31,10 @@ jobs:
         shell: bash
         run: bash tools/prepare-android-sdk.sh
       - name: Run regression gates
-        run: ./gradlew :libs:core:test :libs:processor:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --configuration-cache --refresh-dependencies --info --stacktrace
-      - name: Verify debug package
+        run: ./gradlew :libs:core:test :libs:processor:test :app:testXposedDebugUnitTest :app:lintXposedDebug :app:lintZygiskDebug :app:assembleDebug --configuration-cache --refresh-dependencies --info --stacktrace
+      - name: Verify debug packages
         run: |
-          apk_file=$(find app/build/outputs/apk/debug -name '*.apk' -type f -print -quit)
-          raw_file=$(find app/build/intermediates/apk/debug/packageDebug -name '*.apk' -type f -print -quit)
-          python3 tools/verify-dual-apk.py "$apk_file" --raw "$raw_file"
-          unzip -tq "$apk_file"
+          python3 tools/verify-packages.py app/build/outputs/apk/xposed/debug/*.apk app/build/outputs/zygisk/debug/*.zip
       - name: Compile KSP registration fixtures
         run: python3 tools/test-action-processor.py
       - uses: actions/upload-artifact@v7
@@ -47,7 +44,7 @@ jobs:
           path: |
             app/build/reports/tests/
             app/build/test-results/
-            app/build/reports/lint-results-debug.*
+            app/build/reports/lint-results-*Debug.*
             libs/processor/build/reports/tests/
             libs/processor/build/test-results/
             libs/core/build/reports/tests/

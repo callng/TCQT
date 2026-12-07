@@ -19,13 +19,11 @@ echo "expected_payload=$APK_HASH"
 echo "current_payload=$(tcqt_hash "$DATAPATH/main.apk")"
 echo "injector=$INJECTOR_ID"
 tcqt_valid_hash "$APK_HASH" && tcqt_valid_hash "$SO_HASH" || fail 'invalid package/library hash'
+[ "$SO_HASH" = "$(cat "$MODDIR/injector.sha256")" ] || fail 'installed library differs from selected package'
 tcqt_valid_injector_id "$INJECTOR_ID" || fail 'missing or duplicate injector identity'
 PENDING_APK="$DATAPATH/pending/$APK_HASH.apk"
 
 if [ -f "$PENDING_APK" ]; then
-  # Never activate an abandoned install attempt with a different injector.
-  PAYLOAD_SO_HASH="$(unzip -p "$PENDING_APK" 'zygisk/arm64-v8a.so' 2>/dev/null | sha256sum | cut -d ' ' -f1)"
-  [ "$PAYLOAD_SO_HASH" = "$SO_HASH" ] || fail 'pending package injector differs from installed library'
   tcqt_publish_payload "$PENDING_APK" "$APK_HASH" || fail 'payload copy/hash/SELinux publication failed'
   rm -f "$PENDING_APK"
 else

@@ -17,20 +17,17 @@ import com.owo233.tcqt.core.env.HostServicesProvider
 import com.owo233.tcqt.core.env.ProcUtil
 import com.owo233.tcqt.core.env.TCQTBuild
 import com.owo233.tcqt.core.hook.HookEngineManager
-import com.owo233.tcqt.core.hook.HookFramework
 import com.owo233.tcqt.core.hook.MethodHookParam
 import com.owo233.tcqt.core.hook.Unhook
 import com.owo233.tcqt.core.hook.hookAfter
 import com.owo233.tcqt.core.hook.hookBefore
 import com.owo233.tcqt.core.log.Log
 import com.owo233.tcqt.core.reflect.allConstructors
-import com.owo233.tcqt.core.sync.ModuleScope
 import com.owo233.tcqt.core.sync.SyncUtils
 import com.owo233.tcqt.features.internal.pipeline.PipelineDecorators
 import com.owo233.tcqt.features.message.RecallHeaderTip
 import com.owo233.tcqt.host.QQHostServices
 import com.owo233.tcqt.host.QQInterfaces
-import com.owo233.tcqt.loader.modern.ModernHookEngine
 import com.owo233.tcqt.loader.validation.RuntimeValidation
 import com.owo233.tcqt.ui.component.DexKitScanDialogHost
 import com.owo233.tcqt.ui.parasitic.ActivityProxyManager
@@ -206,7 +203,7 @@ internal object ModuleLoader {
             val onCreate = BaseApplicationImpl::class.java.getDeclaredMethod("onCreate")
             onCreate.hookBefore { param ->
                 if (isInit.compareAndSet(false, true)) {
-                    installMainDispatcher()
+                    HookEngineManager.engine.onApplicationCreate()
                     val app = param.thisObject as Application
                     // 补丁加载尝试可能失败并回退。以 Application 实际采用的 loader 为准。
                     val activeClassLoader = app.classLoader
@@ -243,20 +240,6 @@ internal object ModuleLoader {
         }
     }
 
-    private fun installMainDispatcher() {
-        if (HookEngineManager.engine.frameworkName != HookFramework.ZYGISK) return
-        if (!ProcUtil.isMain && !ProcUtil.isTool) return
-        runCatching {
-            kotlinx.coroutines.Dispatchers::class.java
-                .getDeclaredMethod("getMain")
-                .hookBefore { param ->
-                    param.result = ModuleScope.mainDispatcher
-                }
-        }.onFailure {
-            Log.e("hook Dispatchers.getMain failed", it)
-        }
-    }
-
     /**
      * 把上层能力注入 `core`。
      *
@@ -279,7 +262,6 @@ internal object ModuleLoader {
     }
 
     fun reload(state: Map<*, *>) {
-        installMainDispatcher()
         HookSteps.initModulePath(state["moduleApkPath"] as String)
         HookSteps.initHandleLoadPackage(
             state["hostProcessName"] as String,
@@ -293,7 +275,7 @@ internal object ModuleLoader {
 
         System.getProperties()["tcqt.module_class_loader"] = this.javaClass.classLoader
 
-        if (HookEngineManager.engine is ModernHookEngine && ProcUtil.isMain) {
+        if (ProcUtil.isMain) {
             SyncUtils.runOnUiThread {
                 val topActivity = QQInterfaces.topActivity ?: return@runOnUiThread
                 val activityName = topActivity.javaClass.name

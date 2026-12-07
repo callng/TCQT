@@ -28,29 +28,23 @@ case "$TCQT_API" in
 esac
 
 ui_print "- Extracting module files"
-unzip -o "$ZIPFILE" 'module.prop' 'uninstall.sh' 'hotinstall.sh' 'share-logs.sh' 'logshare.dex' 'logshare.dex.sha256' 'open-link.sh' 'payload.sh' 'post-fs-data.sh' -d "$MODPATH" >&2 ||
-  abort "! Missing module scripts or metadata"
-
-mkdir -p "$MODPATH/zygisk"
-
-ui_print "- Extracting Zygisk library"
-unzip -o "$ZIPFILE" 'zygisk/arm64-v8a.so' -d "$MODPATH" >&2 ||
-  abort "! Missing arm64-v8a Zygisk library"
-
-ui_print "- Extracting WebUI"
-unzip -o "$ZIPFILE" 'webroot/*' -d "$MODPATH" >&2 ||
-  abort "! Missing webroot"
+unzip -o "$ZIPFILE" module.prop -d "$MODPATH" >&2 || abort "! Missing module metadata"
+unzip -p "$ZIPFILE" module.tar.xz > "$TMPDIR/tcqt-module.tar.xz" || abort "! Missing XZ archive"
+tar -xJf "$TMPDIR/tcqt-module.tar.xz" -C "$MODPATH" || abort "! Failed to extract XZ archive"
+rm -f "$TMPDIR/tcqt-module.tar.xz"
 
 . "$MODPATH/payload.sh"
 ui_print "- Staging TCQT package"
 mkdir -p "$DATAPATH/pending" || abort "! Failed to create payload staging directory"
-APK_HASH="$(tcqt_hash "$ZIPFILE")"
-tcqt_valid_hash "$APK_HASH" || abort "! Failed to calculate TCQT package hash"
+APK_HASH="$(cat "$MODPATH/payload.sha256")"
+tcqt_valid_hash "$APK_HASH" && [ "$(tcqt_hash "$MODPATH/main.apk")" = "$APK_HASH" ] ||
+  abort "! Invalid TCQT payload"
+SO_HASH="$(cat "$MODPATH/injector.sha256")"
+tcqt_valid_hash "$SO_HASH" && [ "$(tcqt_hash "$MODPATH/zygisk/arm64-v8a.so")" = "$SO_HASH" ] ||
+  abort "! Invalid TCQT injector"
 PENDING_APK="$DATAPATH/pending/$APK_HASH.apk"
-cp "$ZIPFILE" "$PENDING_APK.tmp" || abort "! Failed to stage TCQT package"
-set_perm "$PENDING_APK.tmp" 0 0 0644
-mv -f "$PENDING_APK.tmp" "$PENDING_APK" || abort "! Failed to stage TCQT package"
-printf '%s' "$APK_HASH" > "$MODPATH/payload.sha256" || abort "! Failed to store payload selection"
+set_perm "$MODPATH/main.apk" 0 0 0644
+mv -f "$MODPATH/main.apk" "$PENDING_APK" || abort "! Failed to stage TCQT payload"
 # 清理旧布局（payload/tcqt.apk + classes*.dex + dex.list）残留
 rm -rf "$MODPATH/payload"
 

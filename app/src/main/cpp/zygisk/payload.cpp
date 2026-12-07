@@ -140,10 +140,7 @@ bool write_text_file_atomic(const std::string &path, const std::string &content)
     return true;
 }
 
-// Read every classes*.dex entry from an APK via JNI (java.util.zip.ZipFile),
-// mirroring FunBox's loader: the dual-format package is a plain APK, so its
-// dex files are read straight out of the zip. Entry names are probed in
-// ascending numbering order (classes.dex, classes2.dex, ...).
+// Read the installed main.apk's DEX entries in order (classes.dex, classes2.dex, ...).
 bool read_dex_from_apk(JNIEnv *env, const std::string &apk_path,
                        std::vector<std::vector<uint8_t>> *out) {
     if (env == nullptr || out == nullptr) return false;

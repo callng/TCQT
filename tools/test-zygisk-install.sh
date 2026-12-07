@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run on Linux/WSL with Bash, zip, unzip and standard POSIX utilities.
+# Run on Linux/WSL with Bash, Python 3, xz, tar, unzip and standard POSIX utilities.
 # Real package extraction and boot activation, isolated from Android /data.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -18,13 +18,14 @@ done
 NEW_ID="TCQT_INJECTOR_ID_V1=$(printf 'new implementation' | sha256sum | cut -d ' ' -f1)"
 OLD_ID="TCQT_INJECTOR_ID_V1=$(printf 'old implementation' | sha256sum | cut -d ' ' -f1)"
 printf '\177ELF\000%s\000new injector' "$NEW_ID" > "$SANDBOX/package/zygisk/arm64-v8a.so"
-(cd "$SANDBOX/package" && zip -qr "$SANDBOX/module.zip" .)
+printf 'standalone payload fixture' > "$SANDBOX/main.apk"
+python3 "$ROOT/tools/package-zygisk.py" "$SANDBOX/package" "$SANDBOX/main.apk" "$SANDBOX/module.zip"
 printf '#!/bin/sh\nexit "${TCQT_TEST_CHCON_FAIL:-0}"\n' > "$SANDBOX/bin/chcon"
 chmod +x "$SANDBOX/bin/chcon"
 export PATH="$SANDBOX/bin:$PATH"
 hash() { sha256sum "$1" | cut -d ' ' -f1; }
 NEW_HASH=$(hash "$SANDBOX/package/zygisk/arm64-v8a.so")
-APK_HASH_EXPECTED=$(hash "$SANDBOX/module.zip")
+APK_HASH_EXPECTED=$(hash "$SANDBOX/main.apk")
 
 setup_case() {
   rm -rf "$SANDBOX/data"
@@ -38,7 +39,8 @@ setup_case() {
   cp "$SANDBOX/package/zygisk/arm64-v8a.so" "$live_dir/zygisk/arm64-v8a.so"
   printf 'boot-one %s' "$NEW_ID" > "$case_dir/tcqt/boot-injector"
   MODPATH="$case_dir/modules_update/zygisk_tcqt"
-  mkdir -p "$MODPATH"
+  TMPDIR="$SANDBOX/tmp"
+  mkdir -p "$MODPATH" "$TMPDIR"
   BOOTMODE=true ARCH=arm64 KSU=true KSU_HAS_HOT_INSTALL=true ZIPFILE="$SANDBOX/module.zip"
   TCQT_TEST_API=37
   getprop() { [ "$1" = ro.build.version.sdk ] && printf '%s' "$TCQT_TEST_API"; }
@@ -65,11 +67,12 @@ assert_deferred() {
   [ "$(cat "$case_dir/tcqt/main.apk")" = 'old payload' ]
   [ "$(cat "$case_dir/tcqt/main.apk.sha256")" = "$(hash "$case_dir/tcqt/main.apk")" ]
   [ -f "$case_dir/tcqt/compat.enable" ]
-  cmp "$ZIPFILE" "$case_dir/tcqt/pending/$APK_HASH_EXPECTED.apk"
+  cmp "$SANDBOX/main.apk" "$case_dir/tcqt/pending/$APK_HASH_EXPECTED.apk"
+  [ ! -e "$MODPATH/main.apk" ]
 }
 
 assert_published() {
-  cmp "$ZIPFILE" "$case_dir/tcqt/main.apk"
+  cmp "$SANDBOX/main.apk" "$case_dir/tcqt/main.apk"
   [ "$(cat "$case_dir/tcqt/main.apk.sha256")" = "$APK_HASH_EXPECTED" ]
   [ ! -f "$case_dir/tcqt/compat.enable" ]
   [ ! -f "$case_dir/tcqt/pending/$APK_HASH_EXPECTED.apk" ]
@@ -193,7 +196,7 @@ for mode in corrupt wrong-injector other-install label-failure; do (
     command cp "$@"
     if [ "$2" = "$DATAPATH/main.apk.tmp" ]; then printf 'short copy' > "$2"; fi
   }
-  if tcqt_publish_payload "$ZIPFILE" "$APK_HASH_EXPECTED"; then
+  if tcqt_publish_payload "$SANDBOX/main.apk" "$APK_HASH_EXPECTED"; then
     echo 'A damaged copy was published'; exit 1
   fi
   [ "$(cat "$DATAPATH/main.apk")" = 'old payload' ]
