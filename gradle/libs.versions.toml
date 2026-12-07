@@ -17,7 +17,7 @@ kyant0-shapes = "1.2.1"
 
 # Kotlin
 kotlin = "2.5.0"
-ksp = "2.3.14"
+ksp = "2.3.15"
 
 # KotlinX
 kotlinx-coroutines = "1.11.0"
