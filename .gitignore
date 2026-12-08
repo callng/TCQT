@@ -38,6 +38,7 @@ docs/*
 app/build/
 app/debug/
 app/release/
+app/xposed/release/
 app/zygisk/release/
 *.apk
 *.ap_

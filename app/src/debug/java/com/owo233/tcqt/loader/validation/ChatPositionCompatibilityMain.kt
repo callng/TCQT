@@ -74,7 +74,7 @@ object ChatPositionCompatibilityMain {
                     Unhook { }
                 } as IHookEngine
                 RememberChatPosition.onRun(Application(), ActionProcess.MAIN)
-                check(hooks.size == 11) { "Expected position, unread and button hooks: $hooks" }
+                check(hooks.size == 12) { "Expected position, unread and button hooks: $hooks" }
                 loader.loadClass("com.tencent.qqnt.kernel.nativeinterface.IKernelMsgService").getMethod(
                     "getLatestDbMsgs", loader.loadClass("com.tencent.qqnt.kernelpublic.nativeinterface.Contact"),
                     Int::class.java, loader.loadClass("com.tencent.qqnt.kernel.nativeinterface.IMsgOperateCallback"),

@@ -151,6 +151,50 @@ class ChatPositionTest {
     }
 
     @Test
+    fun aRestoredHistoricalViewportNeedsTheJumpButtonEvenWhenEverythingWasRead() {
+        val progress = ChatReadingProgress(1000)
+        progress.onVisible(ChatPosition(1100, 110, 0), ChatPosition(1000, 100, -137))
+        assertEquals(0L, ChatPosition.unreadCount(progress.readSeq, 1000))
+        assertTrue(progress.hasNewerMessages(1000))
+        progress.onVisible(ChatPosition(900, 90, 0), null)
+        assertTrue(progress.hasNewerMessages(1000))
+        progress.onVisible(ChatPosition(10000, 1000, 0), null)
+        assertFalse(progress.hasNewerMessages(1000))
+        assertEquals(1000L, progress.readSeq)
+    }
+
+    @Test
+    fun jumpVisibilityFollowsTheViewportWithoutMovingTheReadBoundaryBack() {
+        val progress = ChatReadingProgress(0)
+        assertFalse(progress.hasNewerMessages(1000))
+        progress.onVisible(ChatPosition(10000, 1000, 0), null)
+        assertFalse(progress.hasNewerMessages(0))
+        assertFalse(progress.hasNewerMessages(1000))
+        progress.onVisible(ChatPosition(9000, 900, 0), null)
+        assertTrue(progress.hasNewerMessages(1000))
+        assertEquals(1000L, progress.readSeq)
+        // A newly received message is newer than both the read boundary and the current viewport.
+        assertTrue(progress.hasNewerMessages(1001))
+        assertEquals(1L, ChatPosition.unreadCount(progress.readSeq, 1001))
+        progress.onVisible(ChatPosition(10010, 1001, 0), null)
+        assertFalse(progress.hasNewerMessages(1001))
+        assertEquals(0L, ChatPosition.unreadCount(progress.readSeq, 1001))
+    }
+
+    @Test
+    fun unreadCountsStayExactBeyondTwoDigitsAndTheIntRange() {
+        val progress = ChatReadingProgress(100)
+        val latest = 4_000_000_100L
+        assertEquals(4_000_000_000L, ChatPosition.unreadCount(progress.readSeq, latest))
+        progress.onVisible(ChatPosition(1, latest - 1000, 0), null)
+        assertEquals(1000L, ChatPosition.unreadCount(progress.readSeq, latest))
+        progress.onVisible(ChatPosition(2, latest - 100, 0), null)
+        assertEquals(100L, ChatPosition.unreadCount(progress.readSeq, latest))
+        progress.onVisible(ChatPosition(3, latest, 0), null)
+        assertEquals(0L, ChatPosition.unreadCount(progress.readSeq, latest))
+    }
+
+    @Test
     fun anUnsentTopMessageDoesNotBecomeAnInvalidSequenceNavigationTarget() {
         val progress = ChatReadingProgress(0)
         val bottom = ChatPosition(1100, 110, 0)

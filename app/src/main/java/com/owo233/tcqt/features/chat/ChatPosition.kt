@@ -7,7 +7,8 @@ internal class ChatReadingProgress(readSeq: Long) {
         private set
     var furthestVisibleSeq = 0L
         private set
-    private var bottomSeq = 0L
+    var bottomSeq = 0L
+        private set
     private var resume: ChatPosition? = null
 
     fun onVisible(bottom: ChatPosition, first: ChatPosition?) {
@@ -21,6 +22,8 @@ internal class ChatReadingProgress(readSeq: Long) {
 
     fun returnTarget(latestSeq: Long): ChatPosition? =
         resume?.takeIf { bottomSeq in 1 until furthestVisibleSeq && readSeq < latestSeq }
+
+    fun hasNewerMessages(latestSeq: Long): Boolean = bottomSeq in 1 until latestSeq
 
     fun onReturned() {
         resume = null

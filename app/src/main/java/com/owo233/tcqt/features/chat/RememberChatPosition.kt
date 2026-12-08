@@ -67,6 +67,9 @@ object RememberChatPosition : Feature(
         var returnNavigation: ChatPosition? = null
         var latestSeq = 0L
         var latestRequested = false
+        var followingLatest = false
+        var nativeJumpVisible = false
+        var publishedUnread: Long? = null
     }
 
     private val positions by lazy {
@@ -187,6 +190,8 @@ object RememberChatPosition : Feature(
         check(unreadCounts.size == 2)
         val unreadState = $$"com.tencent.mobileqq.aio.reserve1.unreadbubble.UnreadBubbleUI$UnreadCntChanged".toClass
             .getConstructor(Long::class.java)
+        val jumpState = $$"com.tencent.mobileqq.aio.reserve1.unreadbubble.UnreadBubbleUI$JumpBottomBtnState".toClass
+            .getConstructor(Boolean::class.java)
         val updateUnreadUI = unreadClass.getMethod("updateUI", "com.tencent.mvi.base.mvi.MviUIState".toClass)
         val scrollEventClass = $$"com.tencent.mobileqq.aio.reserve1.unreadbubble.UnreadMsgIntent$MsgListScrollEvent".toClass
         val receivedClass = $$"com.tencent.mobileqq.aio.reserve1.unreadbubble.UnreadMsgIntent$MsgReceive".toClass
@@ -230,12 +235,16 @@ object RememberChatPosition : Feature(
         }
         val unreadVB = "com.tencent.mobileqq.aio.reserve1.unreadbubble.UnreadBubbleVB".toClass
         val readUnreadView = unreadVB.getMethod("getHostView")
+        val nativeUnreadCount = unreadVB.findField {
+            type = Long::class.java; isStatic = false
+            scope = SearchScope.DECLARED; requireUnique = true
+        }
         unreadVB.findMethod {
             name = "onCreateView"; paramCount = 1; returnType = View::class.java
             scope = SearchScope.DECLARED; requireUnique = true
         }.hookAfter { hook ->
             val vb = requireNotNull(hook.thisObject)
-            hook.result = ChatUnreadButtonView(hook.result as TextView) {
+            hook.result = ChatUnreadButtonView(hook.result as TextView, { nativeUnreadCount.getLong(vb) }) {
                 val runtime = readRuntime.invoke(vb)
                 val session = sessions[readParam.invoke(runtime)]
                 val target = session?.reading?.returnTarget(session.latestSeq)
@@ -261,16 +270,34 @@ object RememberChatPosition : Feature(
         }
 
         fun refreshUnread(vm: Any, session: Session) {
-            val count = ChatPosition.unreadCount(session.reading.readSeq, session.latestSeq)
-            if (unreadCounts.all { it.getLong(vm) == count }) return
-            // 沿用原生的底部跟随判断，等实际可见消息推进阅读进度，避免气泡先出现再归零。
-            if (count > 0L && unreadCounts.all { it.getLong(vm) == 0L } && readFocus.invoke(vm) == -1L) return
-            unreadCounts.forEach { it.setLong(vm, count) }
-            updateUnreadUI.invoke(vm, unreadState.newInstance(count))
-            // 保留原生气泡归零时的已读确认，恢复位置本身不提前确认。
-            if (count == 0L && Foreground.isCurrentProcessForeground()) {
-                QQInterfaces.msgService.setMsgRead(session.contact) { _, _ -> }
+            // -1 在历史恢复布局完成前也可能出现，只有此前实际显示最新消息才视为底部跟随。
+            val following = session.followingLatest && readFocus.invoke(vm) == -1L
+            if (session.restoreUnread) {
+                val count = ChatPosition.unreadCount(session.reading.readSeq, session.latestSeq)
+                val changed = unreadCounts.any { it.getLong(vm) != count }
+                val defer = count > 0L && unreadCounts.all { it.getLong(vm) == 0L } && following
+                if (!defer && (changed || session.publishedUnread != count)) {
+                    unreadCounts.forEach { it.setLong(vm, count) }
+                    session.publishedUnread = count
+                    updateUnreadUI.invoke(vm, unreadState.newInstance(count))
+                    // 保留原生气泡归零时的已读确认，恢复位置本身不提前确认。
+                    if (changed && count == 0L && Foreground.isCurrentProcessForeground()) {
+                        QQInterfaces.msgService.setMsgRead(session.contact) { _, _ -> }
+                    }
+                }
             }
+            if (session.reading.bottomSeq <= 0L) return
+            // 即使最远已读已到最新，回看历史也需要向下按钮；保留原生的引用返回入口。
+            val show = session.nativeJumpVisible || (!following && session.reading.hasNewerMessages(session.latestSeq))
+            updateUnreadUI.invoke(vm, jumpState.newInstance(show))
+        }
+
+        unreadClass.findMethod {
+            paramTypes(Boolean::class.java); returnType = Void.TYPE
+            visibility = Visibility.PRIVATE; scope = SearchScope.DECLARED; requireUnique = true
+        }.hookBefore { hook ->
+            val aioParam = readParam.invoke(unreadRuntime.invoke(hook.thisObject))
+            sessions[aioParam]?.nativeJumpVisible = hook.args[0] as Boolean
         }
 
         // 构造参数的第三项是底部可见消息，不依赖混淆后的 getter 名称。
@@ -301,6 +328,7 @@ object RememberChatPosition : Feature(
                     session.reading.onVisible(bottom, first)
                 }
                 session.latestSeq = maxOf(session.latestSeq, latest)
+                session.followingLatest = !session.reading.hasNewerMessages(session.latestSeq)
             }
             if (receivedClass.isInstance(event)) {
                 @Suppress("UNCHECKED_CAST")
@@ -319,7 +347,8 @@ object RememberChatPosition : Feature(
                     main.post {
                         if (sessions[aioParam] !== session) return@post
                         session.latestSeq = maxOf(session.latestSeq, latest)
-                        if (session.restoreUnread) refreshUnread(vm, session)
+                        session.followingLatest = !session.reading.hasNewerMessages(session.latestSeq)
+                        refreshUnread(vm, session)
                     }
                 }
             }
@@ -327,7 +356,7 @@ object RememberChatPosition : Feature(
         unreadEvent.hookAfter { hook ->
             val aioParam = readParam.invoke(unreadRuntime.invoke(hook.thisObject))
             val session = sessions[aioParam] ?: return@hookAfter
-            if (session.restoreUnread && session.restore == null) refreshUnread(requireNotNull(hook.thisObject), session)
+            if (session.restore == null) refreshUnread(requireNotNull(hook.thisObject), session)
         }
         notifyUnread.hookBefore { hook ->
             val aioParam = readParam.invoke(unreadRuntime.invoke(hook.thisObject))
@@ -402,7 +431,9 @@ object RememberChatPosition : Feature(
         baseVB.getDeclaredMethod("destroy").hookBefore { hook ->
             val list = hook.thisObject
             if (!listClass.isInstance(list)) return@hookBefore
-            val aioParam = readParam.invoke(readRuntime.invoke(list))
+            // 切换账号清理旧聊天时，列表可能已经解绑 runtime。
+            val runtime = readRuntime.invoke(list) ?: return@hookBefore
+            val aioParam = readParam.invoke(runtime)
             val session = sessions.remove(aioParam) ?: return@hookBefore
             if (session.restore != null) return@hookBefore
             val position = readPosition(requireNotNull(list)) ?: return@hookBefore

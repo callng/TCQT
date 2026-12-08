@@ -37,6 +37,7 @@ import com.owo233.tcqt.ui.component.SymbolIcon as Icon
 /** QQ keeps its state and fallback click listener. */
 internal class ChatUnreadButtonView(
     private val original: TextView,
+    private val unreadCount: () -> Long,
     returnToReading: () -> Boolean,
 ) : FrameLayout(original.context) {
 
@@ -56,7 +57,8 @@ internal class ChatUnreadButtonView(
     }
 
     fun syncFromNative() {
-        count = original.text.toString()
+        // 原生 TextView 把计数截为 99；空文字仍表示仅显示向下箭头。
+        count = if (original.text.isEmpty()) "" else unreadCount().toString()
         description = original.contentDescription?.toString().orEmpty()
         visibility = original.visibility
     }
@@ -69,7 +71,7 @@ internal fun ChatUnreadButton(count: String, description: String, onClick: () ->
     val colors = MiuixTheme.colorScheme
     val arrowColor = colors.onSurfaceContainer.copy(alpha = 0.55f)
     // Include the badge and shadow in the measured bounds so the host need not disable clipping.
-    Box(Modifier.padding(6.dp).size(width = 48.dp, height = 58.dp)) {
+    Box(Modifier.padding(6.dp).widthIn(min = 48.dp).heightIn(min = 58.dp)) {
         Surface(
             onClick = onClick,
             // Compose keeps the clickable target at least 48dp around the smaller visual.
@@ -102,7 +104,7 @@ internal fun ChatUnreadButton(count: String, description: String, onClick: () ->
                 containerColor = colors.primary,
                 contentColor = colors.onPrimary,
             ) {
-                Text(count, maxLines = 1)
+                Text(count, maxLines = 1, softWrap = false)
             }
         }
     }

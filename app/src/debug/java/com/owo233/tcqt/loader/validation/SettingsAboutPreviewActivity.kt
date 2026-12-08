@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -22,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -33,6 +35,7 @@ import com.owo233.tcqt.core.config.ModuleThemeMode
 import com.owo233.tcqt.core.env.TCQTBuild
 import com.owo233.tcqt.core.env.copyToClipboard
 import com.owo233.tcqt.features.chat.MsgDetailContent
+import com.owo233.tcqt.features.chat.ChatUnreadButton
 import com.owo233.tcqt.ui.component.ActionButton
 import com.owo233.tcqt.ui.component.AdaptiveContent
 import com.owo233.tcqt.ui.component.HostDialog
@@ -101,6 +104,16 @@ class SettingsAboutPreviewActivity : ComponentActivity() {
                     monetEnabled = intent.getBooleanExtra("monet", false),
                 ) {
                     UiScene {
+                        if (intent.getBooleanExtra("chatUnread", false)) {
+                            Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+                                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    listOf("", "99", "100", "1000", "4000000000", Long.MAX_VALUE.toString()).forEach { count ->
+                                        ChatUnreadButton(count, "跳转到最新消息 $count") {}
+                                    }
+                                }
+                            }
+                            return@UiScene
+                        }
                         if (intent.getBooleanExtra("json", false)) {
                             val sample = remember {
                                 """
