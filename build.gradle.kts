@@ -16,7 +16,7 @@ plugins {
     alias(libs.plugins.protobuf) apply false
 }
 
-val appBaseVersionName = "4.0.2"
+val appBaseVersionName = "4.1.0"
 
 abstract class GitCommandValueSource :
     ValueSource<String, GitCommandValueSource.Parameters> {
