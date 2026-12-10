@@ -8,9 +8,13 @@
 
 恢复历史位置时，右下角气泡也恢复尚未浏览的数量。QQ 原生只统计本次进入后收到的消息，因此重新进入时需要补上历史范围：根据底部可见消息推进 readSeq，向上回看不倒退；每次进入只读取一条本地最新消息，以 QQ 原生的序号差口径计算 `max(latestSeq - readSeq, 0)`。收到当前会话的新消息时更新范围，浏览后减少，读到最新时归零。多选隐藏仍由原生气泡控制，归零时保留原生的已读确认。
 
-气泡从零变为正数前，保留 QQ 原生的底部跟随判断：通过未读 VM 的无参 long 方法读取当前焦点，`-1` 表示跟随最新消息，此时先不发布正数计数，等待实际可见消息事件推进阅读进度。浏览历史时仍正常更新计数，不使用固定延时，也不把尚未显示的新消息提前记为已读。
+气泡从零变为正数前，结合实际视口与 QQ 原生焦点判断底部跟随：只有此前已经显示最新消息，且未读 VM 的当前焦点为 `-1` 时，才暂不发布正数计数，等待可见消息事件推进阅读进度。历史恢复布局尚未完成时也可能短暂返回 `-1`，不能单凭该值阻止历史未读数显示。不使用固定延时，也不把尚未显示的新消息提前记为已读。
+
+按钮显隐另按底部可见消息与本地最新消息的序号比较，独立于最远已读 readSeq。即使未读数为零，正在浏览历史时也显示仅箭头按钮；向上回看不会因原生滚动方向策略失去入口。仍保留原生引用返回的显示请求，状态通过宿主 `JumpBottomBtnState` 发布，多选隐藏由原生处理。
 
 启用本功能时，显示层使用 Miuix 圆形 Surface、向下箭头和正上方居中的 Badge；角标与箭头共用竖直中线，数量宽度变化时仍居中。圆盘视觉尺寸为 44dp，Surface 的 Compose clickable 保留至少 48dp 的触摸区域；箭头为 22dp，颜色取主题 onSurfaceContainer 的 55% 不透明度，阴影为 0.5dp，减弱常驻按钮的突出感。数量角标最小 22dp，默认字号下角标与圆形顶部重叠 8dp，外层留出角标与阴影空间；颜色跟随宿主浅色/深色及模块主题配色，按住时使用 Miuix 的变暗和 SinkFeedback 下沉反馈。保留原生 TextView 作为状态与点击入口，复制其布局约束和 ID，创建、状态更新及复用后同步显示，点击先处理阅读返回，其余点击转发原生 listener，随后再次同步。按钮沿用 QQ 包含数量的无障碍描述，角标不重复朗读。嵌入沿用 CompatibleComposeView 的独立生命周期，避免混用 QQ 的 AndroidX owner。
+
+数量直接读取原生 ViewBinder 的完整 long 计数，不再复制最大为 `99` 的 TextView 文字。原生空文字仍表示仅箭头；外层使用最小宽高约束，随角标位数和字体放大扩展，不截断或换行。
 
 旧的三段存储格式仍可读取；没有 readSeq 的旧记录在首次恢复后，以实际底部可见消息建立阅读边界。搜索等明确导航不接管气泡计数，但仍记录阅读进度供下次普通进入使用。
 
@@ -56,7 +60,7 @@ QQ 9.3.5、9.3.10、9.3.15 把预加载逻辑内联进无参 `d()`，原来的 `
 
 ## 验证范围
 
-15 项功能测试覆盖消息身份、部分可见消息偏移、会话隔离、明确导航优先级、旧存储迁移、跨次进入后累计未浏览消息、继续阅读后减少和归零，以及阅读返回的视口、偏移、二次点击、期间新消息和已读到最新等状态。另覆盖进入位置远早于已读序号时返回本次入口，以及在已读范围内继续浏览后更新返回点。阅读边界独立于位置锚点，向上回看不会把已浏览消息重新计入。
+18 项功能测试覆盖消息身份、部分可见消息偏移、会话隔离、明确导航优先级、旧存储迁移、跨次进入后累计未浏览消息、继续阅读后减少和归零，以及阅读返回的视口、偏移、二次点击、期间新消息和已读到最新等状态。另覆盖进入位置远早于已读序号时返回本次入口、在已读范围内继续浏览后更新返回点、未读为零时浏览历史仍需要按钮、回到最新后隐藏，以及超过两位数和 Int 范围的完整未读计数。阅读边界独立于位置锚点，向上回看不会把已浏览消息重新计入。
 
 Debug 构建包含 `ChatPositionCompatibilityMain`，可在独立 `app_process` 中检查宿主 APK。先把模块 APK、其中的 arm64 `libdexkit.so` 和仅包含待测 APK 原始 `classes*.dex` 的 `fixture.zip` 推送到同一临时目录，再运行：
 
@@ -64,7 +68,7 @@ Debug 构建包含 `ChatPositionCompatibilityMain`，可在独立 `app_process` 
 CLASSPATH=/data/local/tmp/tcqt-chat-unread-compat/module.apk app_process /system/bin com.owo233.tcqt.loader.validation.ChatPositionCompatibilityMain compat /data/local/tmp/tcqt-chat-unread-compat/libdexkit.so /data/local/tmp/tcqt-chat-unread-compat/fixture.zip
 ```
 
-该检查执行实际 DexKit 查询和生产功能的 `install()`，由记录引擎收集十一个 Hook 注册，另检查延迟查找的 holder getter 和 `getLatestDbMsgs` 签名。使用的是待测 APK 自身的宿主类，不替换设备上安装的 QQ，也不执行聊天交互。
+该检查执行实际 DexKit 查询和生产功能的 `install()`，由记录引擎收集十二个 Hook 注册，另检查延迟查找的 holder getter 和 `getLatestDbMsgs` 签名。使用的是待测 APK 自身的宿主类，不替换设备上安装的 QQ，也不执行聊天交互。
 
 2026-11-28 的验证分为四轮：
 
@@ -92,3 +96,32 @@ CLASSPATH=/data/local/tmp/tcqt-chat-unread-compat/module.apk app_process /system
 Debug 构建、lint、双格式内容、APK 签名、16 KiB 对齐及 ZIP 完整性检查通过。启动截图和日志位于 `app/build/reports/chat-unread-return/`。本轮自动验证覆盖源码状态、宿主入口及启动生命周期；向上翻阅、首次返回与二次点击的实际落点，遵循 AGENTS.md 第 6 条，由用户手动验收。
 
 用户随后实测发现：进入位置远早于已保存的 readSeq 时，上翻后点击会跳到接近最新消息的位置。原实现用 readSeq 初始化返回目标，且只在底部可见消息到达 readSeq 时更新视口；现将本次浏览到达的消息序号与持久化 readSeq 分开记录。新增的回归场景使用入口 seq 100、偏移 -137、已读序号 990，确认返回本次入口；另覆盖在旧已读范围内继续浏览后的返回点更新。两项回归在旧实现上失败，修正后位置测试 15 项全部通过；应用测试 299 项，296 项通过、3 项原有跳过，Debug 构建、lint 和上述包校验通过。修正包 SHA-256 为 `b6c4dab1f58a77e31ded6ed9de2003efee8a55da20f6752c74ed0e316e91b39c`，报告为 `app/build/reports/chat-unread-return/entry-origin-*`。ADB 首先两次连接超时，设备返回后已成功安装，安装包哈希与本地一致。重启 QQ 经用户解除应用锁后，进程 10908 正常加载 RememberChatPosition；进入 ChatActivity 后再次读取日志，未出现 Hook 回调错误、空指针或崩溃，模块错误目录为空。实际首次及二次点击的落点仍待用户手动验收。
+
+### 切换账号时销毁旧聊天（2026-12-08）
+
+用户提供的 QQ 9.3.95 (17218) 日志在 `ChatFragment.onDestroy()` 的递归销毁过程中记录了本功能 Before 回调的 `NullPointerException: null receiver`。按指定 APK，以 DexSQL MCP 分析 QQ 9.3.90.43625，确认以下生命周期行为：
+
+- `ChatFragment.onHiddenChanged(true)` 与 `onDestroy()` 都调用 `handleChatPieDestroy()`，随后经 `ChatPieManager.j()`、`ChatPie.u()` 销毁根 ViewBinder。
+- `ChatPieManager.j()` 写入销毁标记 `d`，但不据此阻止再次销毁，也不清空当前 ChatPie；`FrameworkVB.destroy()` 递归销毁子 binder 后仍保留 children 列表，因此隐藏后销毁 Fragment 可以再次遍历旧列表。
+- `com.tencent.aio.base.mvvm.a.destroy()` 在父类销毁完成后将 `mAIOContext` 置空，`getMAIOContext$sdk_debug()` 直接返回该字段。再次进入销毁回调时，原先的 `readParam.invoke(readRuntime.invoke(list))` 会以 null 为反射接收者。
+
+现在在销毁 Hook 入口读取 runtime，空值时直接返回；首次正常销毁仍在子 binder 被销毁前读取并保存位置，已解绑的旧列表不再读取会话或写入存储。这与列表 getter 在绑定前跳过空 runtime 的处理相同，没有增加额外 Hook、状态标记或异常捕获。
+
+本轮应用单元测试 306 项，303 项通过、3 项原有跳过，其中消息位置相关的 15 项全部通过。Xposed/Zygisk Debug lint、双格式 Debug 构建、`verify-packages.py`、Xposed APK 签名及 16 KiB 对齐检查通过。当前 ADB 无连接设备，未安装或执行切换账号实测；以上静态生命周期分析基于指定的 9.3.90 APK，不等同于 9.3.95 实机验收。
+
+### 完整计数与历史视口显隐（2026-12-08）
+
+使用 DexSQL MCP 核对指定的 QQ 9.3.90，以及从当前设备提取的 QQ 9.3.95 (17218)：
+
+- `UnreadBubbleVB` 的唯一实例 long 字段 `e` 保存完整计数，显示方法却将大于 99 的文字固定为 `"99"`。模块现在读取字段，保留原生空文字的仅箭头语义。
+- 未读 VM 的私有 `(boolean)void` 方法发布 `JumpBottomBtnState`；滚动距离为负时主动隐藏，且其离屏状态依赖本次访问跟踪的消息，不能单独代表恢复后的历史视口。
+- 原生 `JumpBottomBtnState` 在有未读数时让计数优先，多选时拒绝显示；补显继续走这个状态入口。新增 Hook 记录原生显示请求，以保留引用返回行为；实际视口仍在历史时补显向下按钮。
+- 原先计数不变便直接返回，现在首次同步也发布计数，并继续独立同步按钮状态；不再把未读为零等同于已经显示最新消息。
+
+在 Android 17 设备的独立 `app_process` 中，两个 APK 均通过四个实际 DexKit 查询、十二个 Hook 注册、完整生产安装反射查找及延迟查找。没有把模块注册到独立进程以外的 QQ 聊天中模拟用户交互。
+
+新增三项回归后，消息位置测试 18 项全部通过。应用测试共 309 项，306 项通过、3 项原有跳过，无失败；core 29 项、processor 7 项全部通过。Xposed/Zygisk Debug lint、双格式 Debug 构建、包内容、APK 签名及 16 KiB 对齐检查通过。复用 Debug 预览入口渲染生产组件，浅色默认字体、深色 1.5 倍字体下，100、1000、4000000000 及 Long.MAX_VALUE 的角标均完整显示。日志和截图位于 `app/build/reports/chat-unread-visibility/`。
+
+修复 APK 已保留数据覆盖安装，设备安装包 SHA-256 与本地一致：`a1088f0ce9f12c03ee79989904a3dcc368b871451bc99acc9c3fd5511135b73d`。独立预览包已移除。重启 QQ 被系统应用锁拦截，尚未启动宿主进程；因此功能加载、实际滚动、键盘显隐、首次及二次点击和切换账号仍待用户手动解锁后验收。遵循 AGENTS.md 第 6 条，不用 ADB 模拟这些状态操作。
+
+用户随后确认已完成手动操作。再次读取日志：17:54:11～17:55:15 记录五次账号登录/切换，修复安装后的模块日志没有 ERROR、Hook 回调异常或 NullPointerException；错误记录目录没有功能错误 JSON，仅保留当天 14:53 的旧导出 ZIP。当前 QQ 主进程持续运行，读取到的 crash buffer 没有本次操作期间的 QQ 崩溃。日志另有四条 `AntiRecallTarget ... lookup=MISSING` 警告，属于防撤回目标查找，与消息位置 Hook 无关。设备当前安装的是 17:50 生成的 Release 包，SHA-256 与本地一致：`ad3805d5994e3bdaaec9b2cd50602714e0e11aef394dc3f75efb13e4ead4bbb0`。本次回读结果位于同一报告目录的 `after-manual-*` 文件中。

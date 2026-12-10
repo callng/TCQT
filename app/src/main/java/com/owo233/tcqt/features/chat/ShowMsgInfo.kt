@@ -19,6 +19,7 @@ import com.owo233.tcqt.core.env.HookEnv.requireMinTimVersion
 import com.owo233.tcqt.core.env.HookEnv.toHostClass
 import com.owo233.tcqt.core.env.QQVersion
 import com.owo233.tcqt.core.env.TIMVersion
+import com.owo233.tcqt.core.config.parseHexColor
 import com.owo233.tcqt.core.env.shortClassName
 import com.owo233.tcqt.core.hook.MethodHookParam
 import com.owo233.tcqt.core.reflect.invoke
@@ -48,6 +49,23 @@ object ShowMsgInfo : Feature(
         defaultValue = $$"${msgSeq} ${formatTime}",
         desc = "如果为空则使用默认格式",
         placeholder = $$"自定义格式, e.g. ${msgSeq} [${formatTime}]",
+    )
+
+    private val textColor by stringOption(
+        settingKey = "text_color",
+        name = "文字颜色",
+        defaultValue = "#FFFFFF",
+        placeholder = "#RRGGBB",
+        isColor = true,
+    )
+
+    private val textSize by sliderOption(
+        settingKey = "text_size",
+        name = "文字字号",
+        defaultValue = 10,
+        min = 8,
+        max = 20,
+        suffix = "sp",
     )
 
     private val timeFormatter by lazy {
@@ -115,8 +133,6 @@ object ShowMsgInfo : Feature(
     private fun buildInfoTextView(context: Context): TextView {
         return TextView(context).apply {
             id = ID_INFO_TEXT
-            setTextColor(Color.WHITE)
-            textSize = 9.5f
             setOnClickListener { v ->
                 (v.tag as? MsgRecord)?.let { msg ->
                     MsgDetailDialog(
@@ -181,6 +197,8 @@ object ShowMsgInfo : Feature(
             tag = msg
             val template = format.ifBlank { $$"${msgSeq} ${formatTime}" }
             text = formatMessage(msg, template)
+            setTextColor(parseHexColor(textColor) ?: Color.WHITE)
+            textSize = this@ShowMsgInfo.textSize.toFloat()
         }
         layout.visibility = View.VISIBLE
     }

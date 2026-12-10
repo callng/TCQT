@@ -92,6 +92,8 @@ class DerivedKeyCompatibilityTest {
         )),
         "ShowMsgInfo.kt" to ("show_msg_info" to listOf(
             "show_msg_info.format",
+            "show_msg_info.text_color",
+            "show_msg_info.text_size",
         )),
         "SimplifyQQSettingMe.kt" to ("simplify_qq_setting_me" to listOf(
             "simplify_qq_setting_me.type",

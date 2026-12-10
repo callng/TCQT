@@ -416,13 +416,12 @@ class SettingViewModel : ViewModel() {
         // Normal mode: features whose categoryPath matches the current path,
         // plus features collapsed in from redundant child nodes.
         val collapsedKeys = getCollapsedFeatureKeys(path)
-        val matchPath = path
         val explicitFeatures =
-            if (matchPath.isEmpty()) {
+            if (path.isEmpty()) {
                 emptyList()
             } else {
                 allFeatures.filter { feature ->
-                    feature.categoryPath.joinToString("/") == matchPath
+                    feature.categoryPath.joinToString("/") == path
                 }
             }
 
@@ -464,6 +463,7 @@ class SettingViewModel : ViewModel() {
                         placeholder = area.placeholder,
                         value = effectiveString(area.key),
                         isPngIcon = area.isPngIcon,
+                        isColor = area.isColor,
                     )
                 },
             uiType = feature.uiType,
@@ -485,8 +485,7 @@ class SettingViewModel : ViewModel() {
     }
 
     private fun effectiveBoolean(key: String): Boolean {
-        if (featureByKey[key]?.uiType == ActionUiType.ENTRY) return false
-        return editSession.boolean(key)
+        return featureByKey[key]?.uiType != ActionUiType.ENTRY && editSession.boolean(key)
     }
 
     private fun effectiveInt(key: String, fallback: Int = 0): Int {

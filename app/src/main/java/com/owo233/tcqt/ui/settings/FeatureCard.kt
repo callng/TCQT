@@ -154,11 +154,12 @@ internal fun FeatureTextArea(
             style = MiuixTheme.textStyles.headline1,
             color = MiuixTheme.colorScheme.onSurface,
         )
+        val textFieldModifier = Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoViewRequester)
+            .onFocusChanged { isFocused = it.isFocused }
         OutlinedTextField(
             value = area.value,
             onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoViewRequester)
-                .onFocusChanged { isFocused = it.isFocused },
+            modifier = textFieldModifier,
             label = area.placeholder,
             useLabelAsPlaceholder = true,
             minLines = 3,

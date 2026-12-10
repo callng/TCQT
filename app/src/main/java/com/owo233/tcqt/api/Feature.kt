@@ -191,8 +191,9 @@ abstract class Feature(
         desc: String = "",
         placeholder: String = "",
         isHide: Boolean = false,
+        isColor: Boolean = false,
     ): StringOption = register(
-        StringOption(key, settingKey, name, defaultValue, desc, placeholder, isHide)
+        StringOption(key, settingKey, name, defaultValue, desc, placeholder, isHide, isColor = isColor)
     )
 
     /** PNG 图标选择器，空值表示使用宿主默认图标。 */

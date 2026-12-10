@@ -351,16 +351,20 @@ private fun LazyListScope.featureDetail(
         itemsIndexed(item.textAreas, key = { _, area -> "text:${area.key}" }) { index, area ->
             val position = item.optionGroups.size + item.sliders.size + index
             PreferenceSegment(first = position == 0, last = position == fieldCount - 1) {
-                if (area.isPngIcon) {
-                    PngIconPreference(
-                        area = area,
-                        importing = viewModel.isImportingPngIcon,
-                        onSelect = { onSelectPngIcon(area.key) },
-                        onReset = { viewModel.setTextValue(area.key, "") },
-                    )
-                } else {
-                    Box(Modifier.padding(16.dp)) {
-                        FeatureTextArea(area, repositionKey = Unit) { viewModel.setTextValue(area.key, it) }
+                when {
+                    area.isPngIcon -> {
+                        PngIconPreference(
+                            area = area,
+                            importing = viewModel.isImportingPngIcon,
+                            onSelect = { onSelectPngIcon(area.key) },
+                            onReset = { viewModel.setTextValue(area.key, "") },
+                        )
+                    }
+                    area.isColor -> ColorPreference(area = area) { viewModel.setTextValue(area.key, it) }
+                    else -> {
+                        Box(Modifier.padding(16.dp)) {
+                            FeatureTextArea(area, repositionKey = Unit) { viewModel.setTextValue(area.key, it) }
+                        }
                     }
                 }
             }
