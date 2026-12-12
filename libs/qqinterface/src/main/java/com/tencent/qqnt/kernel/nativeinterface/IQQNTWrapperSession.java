@@ -35,6 +35,16 @@ public interface IQQNTWrapperSession {
         }
 
         @Override
+        public IKernelAvatarService getAvatarService() {
+            return null;
+        }
+
+        @Override
+        public IKernelBuddyService getBuddyService() {
+            return null;
+        }
+
+        @Override
         public ArrayList<String> getCacheErrLog() {
             return null;
         }
@@ -46,6 +56,11 @@ public interface IQQNTWrapperSession {
 
         @Override
         public IKernelMsgService getMsgService() {
+            return null;
+        }
+
+        @Override
+        public IKernelProfileService getProfileService() {
             return null;
         }
 
@@ -104,11 +119,17 @@ public interface IQQNTWrapperSession {
 
     IKernelAlbumService getAlbumService();
 
+    IKernelAvatarService getAvatarService();
+
+    IKernelBuddyService getBuddyService();
+
     ArrayList<String> getCacheErrLog();
 
     IKernelGroupService getGroupService();
 
     IKernelMsgService getMsgService();
+
+    IKernelProfileService getProfileService();
 
     IKernelRecentContactService getRecentContactService();
 

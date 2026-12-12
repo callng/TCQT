@@ -201,6 +201,16 @@ abstract class Feature(
         StringOption(key, settingKey, name, "", "", "", isPngIcon = true)
     )
 
+    /** 通用的群聊与好友选择器，存储为规范化的 `g:<群号>,f:<uid>` 列表。 */
+    protected fun contactPickerOption(
+        settingKey: String,
+        name: String,
+        desc: String = "",
+        isHide: Boolean = false,
+    ): StringOption = register(
+        StringOption(key, settingKey, name, "", desc, "", isHide, isContactPicker = true)
+    )
+
     private fun <O : Option<*>> register(option: O): O {
         declaredOptions += option
         return option

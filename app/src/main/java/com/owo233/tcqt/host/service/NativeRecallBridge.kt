@@ -14,7 +14,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 @Keep
 internal object NativeRecallBridge {
 
-    @JvmStatic private external fun nativeStart(callbackClass: Class<*>, cacheFile: String): Boolean
+    @JvmStatic private external fun nativeStart(
+        callbackClass: Class<*>,
+        cacheFile: String,
+        scope: Int,
+        targets: String,
+    ): Boolean
     private val reminders = RecallPushHandler(GoogleRecallMetadataDecoder)
 
     private const val NATIVE_ENTRY_KEY = "tcqt.native_recall.entry.v1"
@@ -30,7 +35,7 @@ internal object NativeRecallBridge {
             val entry = properties[NATIVE_ENTRY_KEY] as? Method ?: run {
                 if (!NativeLibs.load("tcqtrecall")) return false
                 NativeRecallBridge::class.java.getDeclaredMethod(
-                    "nativeStart", Class::class.java, String::class.java
+                    "nativeStart", Class::class.java, String::class.java, Int::class.javaPrimitiveType, String::class.java
                 ).apply {
                     isAccessible = true
                     // Loading and engine initialization have separate lifetimes:
@@ -40,7 +45,9 @@ internal object NativeRecallBridge {
             }
             val ok = entry.invoke(
                 null, NativeRecallBridge::class.java,
-                HookEnv.application.cacheDir.resolve("tcqt-native-recall.bin").absolutePath
+                HookEnv.application.cacheDir.resolve("tcqt-native-recall.bin").absolutePath,
+                AntiRecallConfig.scope(),
+                AntiRecallConfig.nativeFilterTokens(),
             ) as Boolean
             if (ok) started.set(true)
             return ok

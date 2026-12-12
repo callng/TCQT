@@ -15,6 +15,7 @@
 #include <string_view>
 #include <thread>
 #include <type_traits>
+#include <unordered_set>
 #include <vector>
 #include "kernel_profiles.h"
 #include "kernel_scan.h"
@@ -44,6 +45,10 @@ std::mutex install_mutex, event_mutex;
 std::condition_variable event_ready;
 std::deque<Event> events;
 std::atomic<bool> active{false};
+std::atomic<int> filter_scope{1};
+std::mutex filter_mutex;
+std::unordered_set<std::string> filter_groups;
+std::unordered_set<std::string> filter_friends;
 bool prepared{};
 KernelState kernel_state{KernelState::Waiting}; // Guarded by install_mutex.
 DeliveryState delivery_state{DeliveryState::Starting}; // Guarded by event_mutex.
@@ -83,6 +88,42 @@ bool supported_chat(uint8_t type) {
 
 bool other_recall(std::string_view account, std::string_view op, uint8_t chat) {
     return supported_chat(chat) && !account.empty() && !op.empty() && account != op;
+}
+
+void apply_target_filter(int scope, std::string_view raw) {
+    std::unordered_set<std::string> groups;
+    std::unordered_set<std::string> friends;
+    size_t start = 0;
+    while (start < raw.size()) {
+        size_t end = raw.find_first_of(",;\n", start);
+        if (end == std::string_view::npos) end = raw.size();
+        std::string_view token = raw.substr(start, end - start);
+        while (!token.empty() && (token.front() == ' ' || token.front() == '\t' || token.front() == '\r'))
+            token.remove_prefix(1);
+        while (!token.empty() && (token.back() == ' ' || token.back() == '\t' || token.back() == '\r'))
+            token.remove_suffix(1);
+        if (token.size() > 2 && token[1] == ':') {
+            if (token[0] == 'g') groups.emplace(token.substr(2));
+            else if (token[0] == 'f') friends.emplace(token.substr(2));
+        }
+        start = end + 1;
+    }
+    {
+        std::lock_guard lock(filter_mutex);
+        filter_groups = std::move(groups);
+        filter_friends = std::move(friends);
+    }
+    filter_scope.store(scope, std::memory_order_release);
+}
+
+bool should_block_target(uint8_t chat, std::string_view peer) {
+    const int scope = filter_scope.load(std::memory_order_acquire);
+    if (scope != 2 && scope != 3) return true;
+    if (peer.empty()) return scope == 3;
+    std::lock_guard lock(filter_mutex);
+    const auto &targets = (chat == 2) ? filter_groups : filter_friends;
+    const bool matched = targets.find(std::string(peer)) != targets.end();
+    return scope == 2 == matched;
 }
 
 std::string current_uid(uintptr_t session_owner) {
@@ -147,6 +188,7 @@ void on_notify(void *, DobbyRegisterContext *ctx) {
     auto op = string_at(notify + 0x80);
     auto chat = value_at<uint8_t>(notify + 0x18);
     if (!other_recall(account, op, chat)) return;
+    if (!should_block_target(chat, string_at(notify))) return;
     // CBZ x8 branches to the function's existing epilogue, before lookup,
     // offline/silence caching, message mutation, DB work and recall signals.
     ctx->general.x[8] = 0;
@@ -194,7 +236,9 @@ void on_replace(void *, DobbyRegisterContext *ctx) {
     if (session_owner == 0 || ctx->general.x[2] == 0) return;
     auto op = string_at(ctx->general.x[2]);
     auto account = current_uid(session_owner);
-    if (!other_recall(account, op, record_get<uint8_t>(record, 0x08))) return;
+    const auto chat = record_get<uint8_t>(record, 0x08);
+    if (!other_recall(account, op, chat)) return;
+    if (!should_block_target(chat, record_string(record, 0xa0))) return;
     ctx->general.x[8] = 0;
     publish(record_event(std::move(account), record, op));
 }
@@ -210,6 +254,8 @@ void on_replace_incoming(void *, DobbyRegisterContext *ctx) {
     // TIM routes server notifications through this replacement handler. Keep
     // its recall block independent from the asynchronous reminder delivery.
     const auto record = ctx->general.x[8];
+    const auto chat = record_get<uint8_t>(record, 0x08);
+    if (!should_block_target(chat, record_string(record, 0x98))) return;
     ctx->general.x[8] = 0;
     // TIM 4.1.0's MsgRecord vtable puts getPeerUid at slot 19 (0x98). The
     // QQ builds keep it at slot 20 (0xa0); calling slot 20 as a std::string
@@ -224,8 +270,9 @@ void on_traceless(void *, DobbyRegisterContext *ctx) {
     if (value_at<uint8_t>(notify + 0xc1) == 0) return; // Original traceless eligibility branch.
     auto op = string_at(notify + 0x80);
     auto account = current_uid(session_owner);
-    if (!other_recall(account, op,
-                      value_at<uint8_t>(notify + 0x18))) return;
+    const auto chat = value_at<uint8_t>(notify + 0x18);
+    if (!other_recall(account, op, chat)) return;
+    if (!should_block_target(chat, string_at(notify))) return;
     const auto record = ctx->general.x[8];
     ctx->general.x[8] = 0;
     auto event = notify_event(std::move(account), notify);
@@ -421,7 +468,18 @@ void lsposed_loaded(const char *name, void *) {
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_owo233_tcqt_host_service_NativeRecallBridge_nativeStart(
-    JNIEnv *env, jclass, jclass callback_class, jstring cache_file) {
+    JNIEnv *env, jclass, jclass callback_class, jstring cache_file, jint scope, jstring targets) {
+    {
+        std::string raw_targets;
+        if (targets != nullptr) {
+            const auto utf = env->GetStringUTFChars(targets, nullptr);
+            if (utf != nullptr) {
+                raw_targets = utf;
+                env->ReleaseStringUTFChars(targets, utf);
+            }
+        }
+        apply_target_filter(static_cast<int>(scope), raw_targets);
+    }
     {
         std::lock_guard lock(install_mutex);
         if (prepared && kernel_state == KernelState::Failed) return JNI_FALSE;

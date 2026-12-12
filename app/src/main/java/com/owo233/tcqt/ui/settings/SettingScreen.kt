@@ -82,6 +82,7 @@ private data class SettingsPageContentState(
     val isAppearanceActive: Boolean,
     val isAboutActive: Boolean,
     val detail: FeatureItemUiState?,
+    val contactPicker: com.owo233.tcqt.ui.settings.model.TextAreaUiState?,
     val searchQuery: String,
     val categories: List<CategoryUiState>,
     val features: List<FeatureItemUiState>,
@@ -91,6 +92,7 @@ private data class SettingsPageContentState(
 ) {
     val animationKey: String
         get() = when {
+            contactPicker != null -> "contacts:${contactPicker.key}"
             detail != null -> "detail:${detail.key}"
             isAppearanceActive -> "appearance"
             isAboutActive -> "about"
@@ -140,6 +142,7 @@ internal fun SettingScreen(
             val isSearchActive = route.page == SettingsPage.Search
             val isErrorOverviewActive = route.page == SettingsPage.Errors
             val detail = if (route.page == SettingsPage.Feature) viewModel.feature(route.key) else null
+            val contactPicker = if (route.page == SettingsPage.ContactPicker) viewModel.contactPickerField(route.key) else null
             val pageState = SettingsPageContentState(
                 path = route.key,
                 isAtRoot = route.page == SettingsPage.Directory && route.key.isEmpty(),
@@ -148,6 +151,7 @@ internal fun SettingScreen(
                 isAppearanceActive = isAppearanceActive,
                 isAboutActive = isAboutActive,
                 detail = detail,
+                contactPicker = contactPicker,
                 searchQuery = viewModel.searchQuery,
                 categories = if (route.page == SettingsPage.Directory) viewModel.categoriesAt(route.key) else emptyList(),
                 features = when (route.page) {
@@ -161,16 +165,21 @@ internal fun SettingScreen(
             )
             // The fixed search field has no collapsing app bar to measure the scroll range.
             // Attaching its unmeasured behavior would consume upward drags indefinitely.
-            val scrollBehavior = if (isSearchActive) null else {
+            val scrollBehavior = if (isSearchActive || contactPicker != null) null else {
                 MiuixScrollBehavior(viewModel.getTopBarState(pageState.animationKey))
             }
             val title = when {
+                contactPicker != null -> contactPicker.label
                 detail != null -> detail.feature.label
                 isAppearanceActive -> "主题设置"
                 isAboutActive -> "关于 ${TCQTBuild.APP_NAME}"
                 isErrorOverviewActive -> "运行异常"
                 else -> viewModel.categoryTitle(route.key)
             }
+            val contactPickerState = if (contactPicker != null) rememberContactPickerState(snackbarHostState) else null
+            val avatarLoader = if (contactPickerState != null) rememberAvatarLoader(contactPickerState) else null
+            var contactPickerTab by rememberSaveable(route.key) { mutableStateOf(0) }
+            var contactPickerQuery by rememberSaveable(route.key) { mutableStateOf("") }
 
             var aboutLinkAction by rememberSaveable { mutableStateOf<AboutLinkAction?>(null) }
             aboutLinkAction?.let { action ->
@@ -211,14 +220,18 @@ internal fun SettingScreen(
                         isSearchActive = isSearchActive,
                         searchQuery = viewModel.searchQuery,
                         onBack = onBack,
-                        onSearchRequested = if (detail == null && !isAppearanceActive && !isAboutActive) onSearchRequested else null,
+                        onSearchRequested = if (detail == null && contactPicker == null && !isAppearanceActive && !isAboutActive) onSearchRequested else null,
                         onSearchClosed = onSearchClosed,
                         onSearchQueryChange = viewModel::updateSearchQuery,
                         isErrorOverviewActive = isErrorOverviewActive,
                         isExportingBugReport = isExportingBugReport,
                         onExportBugReportClick = onExportBugReportClick,
                         scrollBehavior = scrollBehavior,
-                        compact = isAboutActive,
+                        compact = isAboutActive || contactPicker != null,
+                        isRefreshing = contactPickerState?.loading == true && contactPickerState.snapshot != null,
+                        onRefreshClick = if (contactPickerState != null) {
+                            { if (!contactPickerState.loading) contactPickerState.reloadToken++ }
+                        } else null,
                     )
                 },
                 snackbarHost = {
@@ -238,6 +251,26 @@ internal fun SettingScreen(
                 } else Modifier
                 Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop).then(aboutGradient?.background ?: Modifier)) {
                     AdaptiveContent { sidePadding ->
+                        if (pageState.contactPicker != null && contactPickerState != null && avatarLoader != null) {
+                            val groupListState = remember(route) { viewModel.getScrollState("${pageState.animationKey}:groups") }
+                            val friendListState = remember(route) { viewModel.getScrollState("${pageState.animationKey}:friends") }
+                            ContactPickerScreen(
+                                area = pageState.contactPicker,
+                                state = contactPickerState,
+                                avatarLoader = avatarLoader,
+                                groupListState = groupListState,
+                                friendListState = friendListState,
+                                sidePadding = sidePadding,
+                                topPadding = innerPadding.calculateTopPadding(),
+                                bottomPadding = innerPadding.calculateBottomPadding(),
+                                selectedTab = contactPickerTab,
+                                onSelectTab = { contactPickerTab = it },
+                                query = contactPickerQuery,
+                                onQueryChange = { contactPickerQuery = it },
+                                onValueChange = { viewModel.setTextValue(pageState.contactPicker.key, it) },
+                            )
+                            return@AdaptiveContent
+                        }
                         val aboutViewport = if (pageState.isAboutActive) Modifier
                             .padding(top = innerPadding.calculateTopPadding()).clipToBounds() else Modifier
                         val maxCategoryTotal = pageState.categories.maxOfOrNull { it.totalFeatureCount }
@@ -361,6 +394,7 @@ private fun LazyListScope.featureDetail(
                         )
                     }
                     area.isColor -> ColorPreference(area = area) { viewModel.setTextValue(area.key, it) }
+                    area.isContactPicker -> ContactPickerPreference(area = area) { viewModel.openContactPicker(area.key) }
                     else -> {
                         Box(Modifier.padding(16.dp)) {
                             FeatureTextArea(area, repositionKey = Unit) { viewModel.setTextValue(area.key, it) }

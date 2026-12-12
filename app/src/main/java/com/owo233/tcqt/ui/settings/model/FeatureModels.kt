@@ -66,6 +66,7 @@ data class TextAreaUiState(
     val value: String,
     val isPngIcon: Boolean = false,
     val isColor: Boolean = false,
+    val isContactPicker: Boolean = false,
 )
 
 @Immutable
@@ -75,6 +76,7 @@ data class TextAreaField(
     val placeholder: String,
     val isPngIcon: Boolean = false,
     val isColor: Boolean = false,
+    val isContactPicker: Boolean = false,
 )
 
 @Immutable

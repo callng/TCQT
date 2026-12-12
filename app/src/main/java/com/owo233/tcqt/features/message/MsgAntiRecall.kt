@@ -35,6 +35,20 @@ object MsgAntiRecall : Feature(
         options = listOf("Java", "Native"),
     )
 
+    @Suppress("unused")
+    private val scope by intOption(
+        settingKey = "scope",
+        name = "作用范围",
+        defaultValue = AntiRecallConfig.SCOPE_ALL,
+        options = listOf("全部对话", "仅指定对象", "排除指定对象"),
+    )
+
+    @Suppress("unused")
+    private val targets by contactPickerOption(
+        settingKey = "targets",
+        name = "指定消息对象",
+    )
+
     override fun onGetViewNt(view: ViewGroup, msgRecord: MsgRecord, param: MethodHookParam) {
         if (canRun() && AntiRecallConfig.isGrayTipEnabled()) RecallTargetResolver.remember(msgRecord)
     }

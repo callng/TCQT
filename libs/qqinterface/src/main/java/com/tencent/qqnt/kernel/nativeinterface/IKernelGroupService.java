@@ -16,4 +16,7 @@ public interface IKernelGroupService {
     void modifyMemberCardName(long groupId, String uid, String newName, IOperateCallback iOperateCallback);
     void getUidByUins(ArrayList<Long> uinList, IGroupMemberUidCallback iGroupMemberUidCallback);
     void getUinByUids(ArrayList<String> uidList, IGroupMemberUinCallback iGroupMemberUinCallback);
+    long addKernelGroupListener(IKernelGroupListener listener);
+    void removeKernelGroupListener(long listenerId);
+    void getGroupList(boolean forceFetch, IOperateCallback callback);
 }

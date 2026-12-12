@@ -32,7 +32,7 @@ import kotlin.test.assertTrue
 class RuntimeSettingsRegistrationTest {
 
     private val optionCtor = Regex(
-        "\\b(?:booleanOption|intOption|multiIntOption|sliderOption|stringOption|pngIconOption)\\s*\\("
+        "\\b(?:booleanOption|intOption|multiIntOption|sliderOption|stringOption|pngIconOption|contactPickerOption)\\s*\\("
     )
 
     /** 取注册单例：Kotlin `object` 直接读 `INSTANCE`，普通类走无参构造。 */
@@ -51,6 +51,13 @@ class RuntimeSettingsRegistrationTest {
         val repeat = FeatureCatalog.getAllFeatures().single { it.key == "repeat_message" }
         val icon = repeat.textAreas.single { it.key == "repeat_message.icon" }
         assertTrue(icon.isPngIcon, "PNG 配置不能渲染成 Base64 文本输入框")
+    }
+
+    @Test
+    fun `防撤回作用对象在目录中保留联系人选择器元数据`() {
+        val antiRecall = FeatureCatalog.getAllFeatures().single { it.key == "msg_anti_recall" }
+        val targets = antiRecall.textAreas.single { it.key == "msg_anti_recall.targets" }
+        assertTrue(targets.isContactPicker, "联系人选择器配置不能渲染成普通文本输入框")
     }
 
     @Test

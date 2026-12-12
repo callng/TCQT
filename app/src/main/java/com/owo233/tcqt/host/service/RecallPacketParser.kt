@@ -35,13 +35,18 @@ internal object RecallPacketParser {
     )
     private const val GROUP_HEADER_SIZE = 7
 
-    fun msgPush(bytes: ByteArray, currentUid: String, decoder: RecallMetadataDecoder = GoogleRecallMetadataDecoder): Result {
+    fun msgPush(
+        bytes: ByteArray,
+        currentUid: String,
+        decoder: RecallMetadataDecoder = GoogleRecallMetadataDecoder,
+        shouldBlock: (group: Boolean, peerId: String) -> Boolean = { _, _ -> true },
+    ): Result {
         val fields = fields(bytes) ?: return Result(bytes)
         // A MsgPush has one message. Do not suppress an unexpected multi-message envelope.
         val messages = fields.filter { it.number == 1 && it.wire == 2 }
         if (messages.size != 1) return Result(bytes)
         val message = messages.single()
-        val op = operation(message.payload, currentUid, decoder) ?: return Result(bytes)
+        val op = operation(message.payload, currentUid, decoder, shouldBlock) ?: return Result(bytes)
         if (op.recalls.isEmpty()) return Result(bytes, allowedGroupRecalls = op.allowedGroupRecalls)
         if (op.empty) return Result(bytes, op.recalls, blockPush = true)
         val rewritten = rewriteOperation(message.payload, op.bytes) ?: return Result(bytes)
@@ -55,6 +60,7 @@ internal object RecallPacketParser {
         bytes: ByteArray,
         currentUid: String,
         decoder: RecallMetadataDecoder = GoogleRecallMetadataDecoder,
+        shouldBlock: (group: Boolean, peerId: String) -> Boolean = { _, _ -> true },
         isGroupRecalled: (String, Long) -> Boolean = { _, _ -> false },
     ): Result {
         val recalls = mutableListOf<Recall>()
@@ -64,7 +70,7 @@ internal object RecallPacketParser {
         val withoutEvents = rewriteChildren(bytes, 8) { content ->
             rewriteChildren(content, 4) { body ->
                 rewriteChildren(body, 8) { message ->
-                    val op = operation(message, currentUid, decoder)
+                    val op = operation(message, currentUid, decoder, shouldBlock)
                     if (op != null) allowedGroupRecalls.addAll(op.allowedGroupRecalls)
                     if (op == null) message else if (op.empty) {
                         recalls.addAll(op.recalls)
@@ -114,17 +120,28 @@ internal object RecallPacketParser {
         CodedInputStream.newInstance(field.raw).run { readTag(); readUInt64() }
     }.getOrNull()
 
-    private fun operation(bytes: ByteArray, currentUid: String, decoder: RecallMetadataDecoder): Operation? = runCatching {
+    private fun operation(
+        bytes: ByteArray,
+        currentUid: String,
+        decoder: RecallMetadataDecoder,
+        shouldBlock: (group: Boolean, peerId: String) -> Boolean,
+    ): Operation? = runCatching {
         val msg = decoder.message(bytes)
         val subtype = if (msg.subtype != 0) msg.subtype else msg.subSeq
         when (msg.type) {
-            528 if subtype == 138 -> c2c(msg.operation, msg, currentUid, decoder)
-            732 if subtype == 17 -> group(msg.operation, currentUid, decoder)
+            528 if subtype == 138 -> c2c(msg.operation, msg, currentUid, decoder, shouldBlock)
+            732 if subtype == 17 -> group(msg.operation, currentUid, decoder, shouldBlock)
             else -> null
         }
     }.getOrNull()
 
-    private fun c2c(bytes: ByteArray, msg: RecallMetadataDecoder.Message, currentUid: String, decoder: RecallMetadataDecoder): Operation? {
+    private fun c2c(
+        bytes: ByteArray,
+        msg: RecallMetadataDecoder.Message,
+        currentUid: String,
+        decoder: RecallMetadataDecoder,
+        shouldBlock: (group: Boolean, peerId: String) -> Boolean,
+    ): Operation? {
         val parsed = decoder.c2c(bytes)
         val fields = fields(bytes) ?: return null
         val infos = fields.filter { it.number == 1 && it.wire == 2 }
@@ -141,7 +158,8 @@ internal object RecallPacketParser {
                     .firstOrNull { it.isNotBlank() && it != currentUid }.orEmpty()
             }
             val seq = info.msgSeq
-            if (operator.isNotBlank() && operator != currentUid && peer.isNotBlank() && seq > 0) {
+            if (operator.isNotBlank() && operator != currentUid && peer.isNotBlank() && seq > 0 &&
+                shouldBlock(false, peer)) {
                 removed.add(field)
                 recalls.add(Recall(
                     false, peer, seq, operator, operator, info.msgId,
@@ -153,7 +171,12 @@ internal object RecallPacketParser {
         return Operation(join(fields.filterNot { it in removed }.map { it.raw }), recalls, removed.size == infos.size)
     }
 
-    private fun group(bytes: ByteArray, currentUid: String, decoder: RecallMetadataDecoder): Operation? {
+    private fun group(
+        bytes: ByteArray,
+        currentUid: String,
+        decoder: RecallMetadataDecoder,
+        shouldBlock: (group: Boolean, peerId: String) -> Boolean,
+    ): Operation? {
         // Group operations have a 7-byte binary header, not a protobuf prefix.
         if (bytes.size <= GROUP_HEADER_SIZE) return null
         val op = decoder.group(bytes.copyOfRange(GROUP_HEADER_SIZE, bytes.size))
@@ -168,7 +191,7 @@ internal object RecallPacketParser {
         }
         // An incomplete target must not make us drop other operation data we cannot identify.
         if (recalls.isEmpty() || recalls.size != op.targets.size) return null
-        if (operator == currentUid) {
+        if (operator == currentUid || !shouldBlock(true, op.peerId.toString())) {
             return Operation(
                 bytes, emptyList(), empty = false,
                 allowedGroupRecalls = recalls.mapTo(hashSetOf()) { it.peerId to it.msgSeq },

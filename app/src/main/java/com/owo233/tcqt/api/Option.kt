@@ -180,6 +180,7 @@ class StringOption internal constructor(
     override val isHide: Boolean = false,
     val isPngIcon: Boolean = false,
     val isColor: Boolean = false,
+    val isContactPicker: Boolean = false,
 ) : Option<String>() {
 
     override var value: String
@@ -191,6 +192,6 @@ class StringOption internal constructor(
     override fun toSetting(): Setting<String> =
         StringSetting(
             key, name, defaultValue, desc, placeholder,
-            isHide = isHide, isPngIcon = isPngIcon, isColor = isColor
+            isHide = isHide, isPngIcon = isPngIcon, isColor = isColor, isContactPicker = isContactPicker
         )
 }

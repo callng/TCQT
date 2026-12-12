@@ -16,6 +16,7 @@ import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import com.owo233.tcqt.ui.component.SymbolIcon as Icon
@@ -36,6 +37,8 @@ internal fun TopBar(
     scrollBehavior: ScrollBehavior?,
     compact: Boolean = false,
     backdrop: Backdrop? = null,
+    isRefreshing: Boolean = false,
+    onRefreshClick: (() -> Unit)? = null,
 ) {
     if (isSearchActive) {
         Box(
@@ -72,6 +75,14 @@ internal fun TopBar(
             } else if (isErrorOverviewActive) {
                 GlassIconButton(onClick = onExportBugReportClick) {
                     Icon(MiuixIcons.Symbol.Share, contentDescription = "导出并分享异常报告")
+                }
+            } else if (isRefreshing) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(size = 22.dp, strokeWidth = 2.dp)
+                }
+            } else if (onRefreshClick != null) {
+                GlassIconButton(onClick = onRefreshClick) {
+                    Icon(MiuixIcons.Symbol.Refresh, contentDescription = "刷新列表")
                 }
             } else if (onSearchRequested != null) {
                 GlassIconButton(onClick = onSearchRequested) {

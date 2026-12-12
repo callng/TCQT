@@ -14,8 +14,8 @@ internal class RecallPushHandler(private val decoder: RecallMetadataDecoder) : M
 
     override fun handleMsgPush(buffer: ByteArray, param: MethodHookParam) {
         val account = QQInterfaces.currentUid
-        val result = RecallPacketParser.msgPush(buffer, account, decoder)
-        result.allowedGroupRecalls.forEach { (peer, seq) -> RecallManager.allowGroupRecall(account, peer, seq) }
+        val result = RecallPacketParser.msgPush(buffer, account, decoder, AntiRecallConfig::shouldBlockRecall)
+        result.allowedGroupRecalls.forEach { [peer, seq] -> RecallManager.allowGroupRecall(account, peer, seq) }
         if (result.recalls.isEmpty()) return
         if (result.blockPush) param.result = null else param.args[1] = result.bytes
         // logIntercepted("MsgPush", result.recalls.size, result.blockPush)
@@ -24,9 +24,13 @@ internal class RecallPushHandler(private val decoder: RecallMetadataDecoder) : M
 
     override fun handleInfoSyncPush(buffer: ByteArray, param: MethodHookParam) {
         val account = QQInterfaces.currentUid
-        val result = RecallPacketParser.infoSyncPush(buffer, account, decoder) { peerId, seq ->
-            RecallManager.isGroupRecalled(account, peerId, seq)
-        }
+        val result = RecallPacketParser.infoSyncPush(
+            bytes = buffer,
+            currentUid = account,
+            decoder = decoder,
+            shouldBlock = AntiRecallConfig::shouldBlockRecall,
+            isGroupRecalled = { peerId, seq -> RecallManager.isGroupRecalled(account, peerId, seq) },
+        )
         result.allowedGroupRecalls.forEach { (peer, seq) -> RecallManager.allowGroupRecall(account, peer, seq) }
         // A later sync may contain only deletion placeholders, with no new recall event.
         if (!result.bytes.contentEquals(buffer)) param.args[1] = result.bytes

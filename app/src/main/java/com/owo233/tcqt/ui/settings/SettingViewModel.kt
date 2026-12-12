@@ -88,6 +88,9 @@ class SettingViewModel : ViewModel() {
     private val sliderByKey: Map<String, FeatureSliderField> =
         allFeatures.flatMap { it.sliders }.associateBy { it.key }
 
+    private val textAreaByKey: Map<String, com.owo233.tcqt.ui.settings.model.TextAreaField> =
+        allFeatures.flatMap { it.textAreas }.associateBy { it.key }
+
     // ───── Category tree ─────
 
     private val rootNodes: List<CategoryNode> = CategoryTreeBuilder.buildCategoryTree(allFeatures)
@@ -205,6 +208,23 @@ class SettingViewModel : ViewModel() {
 
     fun openFeatureDetails(key: String) {
         if (featureByKey.containsKey(key)) navigationStack.add(SettingsRoute(SettingsPage.Feature, key))
+    }
+
+    fun openContactPicker(settingKey: String) {
+        if (textAreaByKey[settingKey]?.isContactPicker == true) {
+            navigationStack.add(SettingsRoute(SettingsPage.ContactPicker, settingKey))
+        }
+    }
+
+    internal fun contactPickerField(settingKey: String): TextAreaUiState? {
+        val field = textAreaByKey[settingKey]?.takeIf { it.isContactPicker } ?: return null
+        return TextAreaUiState(
+            key = field.key,
+            label = field.label,
+            placeholder = field.placeholder,
+            value = effectiveString(field.key),
+            isContactPicker = true,
+        )
     }
 
     fun reloadActionErrors() {
@@ -464,6 +484,7 @@ class SettingViewModel : ViewModel() {
                         value = effectiveString(area.key),
                         isPngIcon = area.isPngIcon,
                         isColor = area.isColor,
+                        isContactPicker = area.isContactPicker,
                     )
                 },
             uiType = feature.uiType,

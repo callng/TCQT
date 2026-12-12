@@ -31,6 +31,7 @@ class FeatureOptionRegistrationTest {
         val sliders by sliderOption("scale", "滑块", min = 0, max = 10, suffix = "%")
         val bools by booleanOption("flag", "布尔")
         val icon by pngIconOption("icon", "自定义图标")
+        val contacts by contactPickerOption("targets", "作用对象")
 
         override fun install() = Unit
     }
@@ -47,6 +48,7 @@ class FeatureOptionRegistrationTest {
                 "probe_feature.scale",
                 "probe_feature.flag",
                 "probe_feature.icon",
+                "probe_feature.targets",
             ),
             settings.map { it.key },
             "声明即注册失效 —— 设置界面只会剩下功能开关",
@@ -66,6 +68,9 @@ class FeatureOptionRegistrationTest {
         assertEquals(true, icon.isPngIcon)
         assertEquals("", icon.defaultValue)
         assertEquals(false, (byKey.getValue("probe_feature.text") as StringSetting).isPngIcon)
+        val contacts = byKey.getValue("probe_feature.targets") as StringSetting
+        assertEquals(true, contacts.isContactPicker)
+        assertEquals("", contacts.defaultValue)
     }
 
     @Test

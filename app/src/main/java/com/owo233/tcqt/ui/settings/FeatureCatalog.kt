@@ -59,6 +59,7 @@ internal object FeatureCatalog {
                         placeholder = s.placeholder.ifEmpty { "填写${s.name}内容" },
                         isPngIcon = s.isPngIcon,
                         isColor = s.isColor,
+                        isContactPicker = s.isContactPicker,
                     )
                 }
 
