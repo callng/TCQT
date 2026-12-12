@@ -1,5 +1,6 @@
 package com.owo233.tcqt.ui.settings
 
+import android.os.Build
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -128,7 +129,11 @@ internal fun SettingScreen(
     NavDisplay(
         backStack = viewModel.navigationStack,
         onBack = onBack,
-        transition = NavTransitions.Expansion,
+        transition = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            NavTransitions.Expansion
+        } else {
+            NavTransitions.MiuixDefault
+        },
         effects = NavDisplayEffects(
             cornerClipMode = NavCornerClipMode.All,
             cornerClipRadius = rememberNavSystemCornerRadius(),
