@@ -19,6 +19,7 @@ import com.owo233.tcqt.features.appearance.chatgroups.ChatCategory
 import com.owo233.tcqt.features.appearance.chatgroups.ChatGroupHeader
 import com.owo233.tcqt.features.appearance.chatgroups.ChatGroupSession
 import com.owo233.tcqt.features.appearance.chatgroups.RecentChatAccess
+import com.owo233.tcqt.features.appearance.chatgroups.UnreadBadgeMode
 import com.owo233.tcqt.features.appearance.chatgroups.createChatGroupBar
 import com.owo233.tcqt.features.appearance.chatgroups.projectChatItems
 import com.owo233.tcqt.features.appearance.stickysearch.PinnedSearchBar
@@ -42,6 +43,10 @@ object ChatGroups : Feature(
     private val visibleCategories by multiIntOption(
         "categories", "显示分类", defaultValue = 63,
         options = listOf("群聊", "好友", "未读", "频道", "其他", "临时"),
+    )
+    private val unreadBadgeMode by intOption(
+        "unread_badge_mode", "未读数量显示", defaultValue = 1,
+        options = listOf("全部未读", "仅@、回复和私聊", "不显示"),
     )
     private var config by stringOption("config", "自定义分组", isHide = true)
 
@@ -171,7 +176,13 @@ object ChatGroups : Feature(
             val session = sessions.getOrPut(adapter) {
                 val reference = WeakReference(adapter)
                 lateinit var created: ChatGroupSession
-                created = ChatGroupSession(categories, { config }, { config = it }, { QQInterfaces.currentUin }) {
+                created = ChatGroupSession(
+                    categories,
+                    { config },
+                    { config = it },
+                    { QQInterfaces.currentUin },
+                    { UnreadBadgeMode.fromOption(unreadBadgeMode) },
+                ) {
                     reference.get()?.let { submit.invoke(it, created.source) }
                 }
                 created

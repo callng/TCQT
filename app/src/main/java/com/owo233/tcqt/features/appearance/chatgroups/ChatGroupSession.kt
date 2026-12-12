@@ -12,6 +12,7 @@ internal class ChatGroupSession(
     private val readConfig: () -> String,
     private val writeConfig: (String) -> Unit,
     private val currentAccount: () -> String,
+    private val unreadBadgeMode: () -> UnreadBadgeMode = { UnreadBadgeMode.ALL },
     private val refresh: () -> Unit,
 ) {
     var selected by mutableStateOf(ChatCategory.ALL.id)
@@ -20,7 +21,7 @@ internal class ChatGroupSession(
         private set
     private var order by mutableStateOf(emptyList<String>())
     var chats by mutableStateOf(emptyList<ChatSummary>())
-    val tabs: List<ChatGroupTab> get() = chatGroupTabs(categories, groups, order, chats)
+    val tabs: List<ChatGroupTab> get() = chatGroupTabs(categories, groups, order, chats, unreadBadgeMode())
     var source: List<Any> = emptyList()
     var header = WeakReference<View>(null)
     var originalHeader = WeakReference<View>(null)

@@ -41,13 +41,21 @@ object ChatGroupsCompatibilityMain {
             }.type
             val types = mapOf("chatType" to "int", "contactId" to "long", "peerUin" to "long",
                 "unreadCnt" to "long", "unreadFlag" to "long", "remark" to "java.lang.String",
-                "peerName" to "java.lang.String", "peerUid" to "java.lang.String")
-            types.forEach { (name, type) -> check(contact.getField(name).type.name == type) }
+                "peerName" to "java.lang.String", "peerUid" to "java.lang.String",
+                "listOfSpecificEventTypeInfosInMsgBox" to "java.util.ArrayList")
+            types.forEach { [name, type] -> check(contact.getField(name).type.name == type) }
+            val eventInfo = loader.loadClass("com.tencent.qqnt.kernel.nativeinterface.SpecificEventTypeInfoInMsgBox")
+            check(eventInfo.getField("eventTypeInMsgBox").type == Int::class.javaPrimitiveType)
+            check(eventInfo.getField("msgInfos").type == ArrayList::class.java)
             val guild = contact.getField("guildContactInfo").type
             check(guild.getField("guildName").type == String::class.java)
-            val unread = guild.getField("unreadCntInfo").type.getField("showUnreadCnt").type
+            val unreadInfo = guild.getField("unreadCntInfo").type
+            val unread = unreadInfo.getField("showUnreadCnt").type
             check(unread.getField("cnt").type == Int::class.javaPrimitiveType)
             check(unread.getField("type").type == Int::class.javaPrimitiveType)
+            check(unreadInfo.getField("atmeUnreadCnt").type == unread)
+            check(unreadInfo.getField("atallUnreadCnt").type == unread)
+            check(unreadInfo.getField("relatedToMeCnt").type == Int::class.javaPrimitiveType)
 
             // Independently compare the optional named binding with DEX fold metadata.
             val foldBinding = try {

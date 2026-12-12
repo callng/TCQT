@@ -37,6 +37,37 @@ class ChatGroupModelsTest {
     }
 
     @Test
+    fun unreadBadgeModesFilterOrHideBadgesWhileKeepingHasUnreadForMarkRead() {
+        val normalUnread = ChatSummary("2:20", "普通群", 2, unread = true, atOrReplyUnread = false)
+        val atUnread = ChatSummary("2:21", "被@群", 2, unread = true, atOrReplyUnread = true)
+        val friendRead = ChatSummary("1:10", "小明", 1, unread = false, atOrReplyUnread = false)
+        val chats = listOf(normalUnread, atUnread, friendRead)
+
+        val atOnly = chatGroupTabs(ChatCategory.entries, emptyList(), emptyList(), chats, UnreadBadgeMode.AT_OR_REPLY)
+            .associateBy { it.id }
+        assertEquals(1, atOnly.getValue("all").unreadCount)
+        assertEquals(true, atOnly.getValue("all").hasUnread)
+        assertEquals(1, atOnly.getValue("group").unreadCount)
+        assertEquals(true, atOnly.getValue("group").hasUnread)
+        assertEquals(0, atOnly.getValue("friend").unreadCount)
+        assertEquals(false, atOnly.getValue("friend").hasUnread)
+
+        val hidden = chatGroupTabs(ChatCategory.entries, emptyList(), emptyList(), chats, UnreadBadgeMode.HIDDEN)
+            .associateBy { it.id }
+        assertEquals(0, hidden.getValue("all").unreadCount)
+        assertEquals(true, hidden.getValue("all").hasUnread)
+        assertEquals(0, hidden.getValue("group").unreadCount)
+        assertEquals(true, hidden.getValue("group").hasUnread)
+        assertEquals(0, hidden.getValue("friend").unreadCount)
+        assertEquals(false, hidden.getValue("friend").hasUnread)
+
+        assertEquals(UnreadBadgeMode.ALL, UnreadBadgeMode.fromOption(1))
+        assertEquals(UnreadBadgeMode.AT_OR_REPLY, UnreadBadgeMode.fromOption(2))
+        assertEquals(UnreadBadgeMode.HIDDEN, UnreadBadgeMode.fromOption(3))
+        assertEquals(UnreadBadgeMode.ALL, UnreadBadgeMode.fromOption(0))
+    }
+
+    @Test
     fun allPreservesOriginalListAndFoldObjects() {
         val original = listOf(header, folder, channel)
         assertSame(original, project(original, "all"))

@@ -225,7 +225,7 @@ internal fun ChatGroupTabs(
                 val edgePx = with(density) { 32.dp.toPx() }
                 val speedPx = with(density) { 520.dp.toPx() }
                 // Telegram FilterTabsView.onMeasure adds an equal share of spare width to each tab.
-                val (fittedTabs, widths) = remember(tabs, maxWidth, titleStyle, density) {
+                val [fittedTabs, widths] = remember(tabs, maxWidth, titleStyle, density) {
                     fun tabWidth(tab: ChatGroupTab): Float {
                         val title = textMeasurer.measure(tab.title, titleStyle).size.width.toFloat()
                         val counter = if (tab.unreadCount > 0) {
@@ -439,7 +439,7 @@ private fun ChatGroupChip(
             ListPopupColumn {
                 FolderMenuItem("重新排序", MiuixIcons.Symbol.Sort1) { action = onReorder; menu = false }
                 FolderMenuItem("编辑文件夹", MiuixIcons.Symbol.Edit) { action = onEdit; menu = false }
-                if (tab.unreadCount > 0) {
+                if (tab.hasUnread) {
                     FolderMenuItem("全部标记为已读", MiuixIcons.Symbol.Messages) { action = onMarkRead; menu = false }
                 }
                 if (tab.id.startsWith("custom:")) {

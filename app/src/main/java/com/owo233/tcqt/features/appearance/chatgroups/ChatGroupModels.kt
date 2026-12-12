@@ -9,18 +9,39 @@ internal enum class ChatCategory(val id: String, val title: String) {
     TEMPORARY("temporary", "临时");
 }
 
-internal data class ChatGroupTab(val id: String, val title: String, val unreadCount: Int = 0)
+internal enum class UnreadBadgeMode {
+    ALL, AT_OR_REPLY, HIDDEN;
+
+    companion object {
+        // IntOption stores 1-based radio indices (1..options.size).
+        fun fromOption(value: Int): UnreadBadgeMode = entries.getOrElse(value - 1) { ALL }
+    }
+}
+
+internal data class ChatGroupTab(
+    val id: String,
+    val title: String,
+    val unreadCount: Int = 0,
+    val hasUnread: Boolean = unreadCount > 0,
+)
 
 internal fun chatGroupTabs(
     categories: List<ChatCategory>,
     groups: List<CustomChatGroup>,
     order: List<String>,
     chats: List<ChatSummary> = emptyList(),
+    unreadBadgeMode: UnreadBadgeMode = UnreadBadgeMode.ALL,
 ): List<ChatGroupTab> {
     val positions = order.withIndex().associate { it.value to it.index }
     val tabs = categories.map { ChatGroupTab(it.id, it.title) } + groups.map { ChatGroupTab(it.id, it.name) }
     return tabs.sortedBy { positions[it.id] ?: Int.MAX_VALUE }.map { tab ->
-        tab.copy(unreadCount = chats.count { it.unread && matchesChatGroup(tab.id, it, groups) })
+        val hasUnread = chats.any { it.unread && matchesChatGroup(tab.id, it, groups) }
+        val unreadCount = when (unreadBadgeMode) {
+            UnreadBadgeMode.ALL -> chats.count { it.unread && matchesChatGroup(tab.id, it, groups) }
+            UnreadBadgeMode.AT_OR_REPLY -> chats.count { it.atOrReplyUnread && matchesChatGroup(tab.id, it, groups) }
+            UnreadBadgeMode.HIDDEN -> 0
+        }
+        tab.copy(unreadCount = unreadCount, hasUnread = hasUnread)
     }
 }
 
@@ -29,6 +50,7 @@ internal data class ChatSummary(
     val title: String,
     val type: Int,
     val unread: Boolean,
+    val atOrReplyUnread: Boolean = false,
     val detail: String = "",
 )
 

@@ -1,6 +1,12 @@
 package com.owo233.tcqt.features.appearance.chatgroups
 
+import com.tencent.qqnt.kernel.nativeinterface.GuildContactInfo
+import com.tencent.qqnt.kernel.nativeinterface.MsgBoxNecessaryMsgInfo
+import com.tencent.qqnt.kernel.nativeinterface.MsgConstant
 import com.tencent.qqnt.kernel.nativeinterface.RecentContactInfo
+import com.tencent.qqnt.kernel.nativeinterface.SpecificEventTypeInfoInMsgBox
+import com.tencent.qqnt.kernel.nativeinterface.UnreadCnt
+import com.tencent.qqnt.kernel.nativeinterface.UnreadCntInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -70,5 +76,76 @@ class RecentChatAccessTest {
         helper.contact.unreadCnt = 0
         assertEquals(emptyList(), access.readTargets(listOf(helper), "all", emptyList(),
             listOf(recent(20, 2, 100).contact)))
+    }
+
+    @Test
+    fun atAndReplyEventsMarkAtOrReplyUnreadOnlyWhenUnreadAndNonEmpty() {
+        val atMe = recent(20, 2, 1).apply {
+            contact.listOfSpecificEventTypeInfosInMsgBox = arrayListOf(
+                SpecificEventTypeInfoInMsgBox(1000, arrayListOf(MsgBoxNecessaryMsgInfo())),
+            )
+        }
+        val replyMe = recent(21, 2, 1).apply {
+            contact.listOfSpecificEventTypeInfosInMsgBox = arrayListOf(
+                SpecificEventTypeInfoInMsgBox(1002, arrayListOf(MsgBoxNecessaryMsgInfo())),
+            )
+        }
+        val atAll = recent(22, 2, 1).apply {
+            contact.listOfSpecificEventTypeInfosInMsgBox = arrayListOf(
+                SpecificEventTypeInfoInMsgBox(2000, arrayListOf(MsgBoxNecessaryMsgInfo())),
+            )
+        }
+        val redPacketOnly = recent(23, 2, 1).apply {
+            contact.listOfSpecificEventTypeInfosInMsgBox = arrayListOf(
+                SpecificEventTypeInfoInMsgBox(1007, arrayListOf(MsgBoxNecessaryMsgInfo())),
+            )
+        }
+        val emptyInfos = recent(24, 2, 1).apply {
+            contact.listOfSpecificEventTypeInfosInMsgBox = arrayListOf(
+                SpecificEventTypeInfoInMsgBox(1000, arrayListOf()),
+            )
+        }
+        val readWithStaleEvent = recent(25, 2, 0).apply {
+            contact.listOfSpecificEventTypeInfosInMsgBox = arrayListOf(
+                SpecificEventTypeInfoInMsgBox(1000, arrayListOf(MsgBoxNecessaryMsgInfo())),
+            )
+        }
+        assertEquals(true, access.describe(atMe)?.atOrReplyUnread)
+        assertEquals(true, access.describe(replyMe)?.atOrReplyUnread)
+        assertEquals(true, access.describe(atAll)?.atOrReplyUnread)
+        assertEquals(false, access.describe(redPacketOnly)?.atOrReplyUnread)
+        assertEquals(false, access.describe(emptyInfos)?.atOrReplyUnread)
+        assertEquals(false, access.describe(readWithStaleEvent)?.atOrReplyUnread)
+    }
+
+    @Test
+    fun guildAtOrReplyUnreadUsesGuildUnreadCntInfo() {
+        val guildAtMe = recent(30, 16, 0).apply {
+            contact.guildContactInfo = GuildContactInfo().apply {
+                unreadCntInfo = UnreadCntInfo().apply {
+                    showUnreadCnt = UnreadCnt(1, 1)
+                    atmeUnreadCnt = UnreadCnt(1, 1)
+                }
+            }
+        }
+        val guildNormal = recent(31, 16, 0).apply {
+            contact.guildContactInfo = GuildContactInfo().apply {
+                unreadCntInfo = UnreadCntInfo().apply {
+                    showUnreadCnt = UnreadCnt(1, 1)
+                }
+            }
+        }
+        assertEquals(true, access.describe(guildAtMe)?.atOrReplyUnread)
+        assertEquals(false, access.describe(guildNormal)?.atOrReplyUnread)
+    }
+
+    @Test
+    fun directFriendAndTemporaryUnreadChatsCountAsAtOrReplyUnread() {
+        assertEquals(true, access.describe(recent(10, MsgConstant.KCHATTYPEC2C, 1))?.atOrReplyUnread)
+        assertEquals(false, access.describe(recent(11, MsgConstant.KCHATTYPEC2C, 0))?.atOrReplyUnread)
+        assertEquals(true, access.describe(recent(12, MsgConstant.KCHATTYPETEMPC2CFROMGROUP, 1))?.atOrReplyUnread)
+        assertEquals(false, access.describe(recent(13, MsgConstant.KCHATTYPETEMPC2CFROMGROUP, 0))?.atOrReplyUnread)
+        assertEquals(true, access.describe(recent(14, MsgConstant.KCHATTYPETEMPFRIENDVERIFY, 1))?.atOrReplyUnread)
+        assertEquals(true, access.describe(recent(15, MsgConstant.KCHATTYPEGAMEMESSAGE, 1))?.atOrReplyUnread)
     }
 }

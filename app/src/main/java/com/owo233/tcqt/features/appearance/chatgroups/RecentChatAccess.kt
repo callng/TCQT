@@ -10,6 +10,7 @@ import com.owo233.tcqt.host.QQInterfaces
 import com.owo233.tcqt.host.service.maple.MapleContact
 import com.tencent.qqnt.aio.adapter.api.impl.GuildMsgApiImpl
 import com.tencent.qqnt.kernel.nativeinterface.IOperateCallback
+import com.tencent.qqnt.kernel.nativeinterface.MsgConstant
 import com.tencent.qqnt.kernel.nativeinterface.RecentContactInfo
 
 /** Native contact fields are shared by QQ 9.3.x; older lists have no fold wrapper. */
@@ -28,15 +29,27 @@ internal class RecentChatAccess(private val itemClass: Class<*>, foldClass: Clas
 
     private fun describe(info: RecentContactInfo): ChatSummary {
         val guild = info.guildContactInfo
-        val guildUnread = guild?.unreadCntInfo?.showUnreadCnt
+        val guildUnreadInfo = guild?.unreadCntInfo
+        val guildUnread = guildUnreadInfo?.showUnreadCnt
+        val unread = info.unreadCnt > 0 || info.unreadFlag == 1L ||
+            (info.chatType == 16 && guildUnread != null && guildUnread.type != 4 && guildUnread.cnt > 0)
+        val atOrReplyUnread = unread && when (info.chatType) {
+            in DIRECT_CHAT_TYPES -> true
+            16 -> (guildUnreadInfo?.atmeUnreadCnt?.cnt ?: 0) > 0 ||
+                (guildUnreadInfo?.atallUnreadCnt?.cnt ?: 0) > 0 ||
+                (guildUnreadInfo?.relatedToMeCnt ?: 0) > 0
+            else -> info.listOfSpecificEventTypeInfosInMsgBox?.any { event ->
+                event.eventTypeInMsgBox in AT_OR_REPLY_EVENT_TYPES && !event.msgInfos.isNullOrEmpty()
+            } == true
+        }
         return ChatSummary(
             key = "${info.chatType}:${info.contactId}",
             title = info.remark.orEmpty().ifBlank { info.peerName.orEmpty() }
                 .ifBlank { guild?.guildName.orEmpty() }
                 .ifBlank { info.peerUid.orEmpty() }.ifBlank { info.contactId.toString() },
             type = info.chatType,
-            unread = info.unreadCnt > 0 || info.unreadFlag == 1L ||
-                (info.chatType == 16 && guildUnread != null && guildUnread.type != 4 && guildUnread.cnt > 0),
+            unread = unread,
+            atOrReplyUnread = atOrReplyUnread,
             detail = listOfNotNull(when (info.chatType) {
                 1 -> "好友"
                 2 -> "群聊"
@@ -44,6 +57,33 @@ internal class RecentChatAccess(private val itemClass: Class<*>, foldClass: Clas
                 100 -> "临时会话"
                 else -> "其他会话"
             }, info.peerUin.takeIf { it > 0 }?.toString()).joinToString(" · "),
+        )
+    }
+
+    private companion object {
+        val DIRECT_CHAT_TYPES = setOf(
+            MsgConstant.KCHATTYPEC2C,
+            MsgConstant.KCHATTYPETEMPC2CFROMUNKNOWN,
+            MsgConstant.KCHATTYPETEMPC2CFROMGROUP,
+            MsgConstant.KCHATTYPETEMPFRIENDVERIFY,
+            MsgConstant.KCHATTYPETEMPBUSSINESSCRM,
+            MsgConstant.KCHATTYPETEMPPUBLICACCOUNT,
+            MsgConstant.KCHATTYPEMATCHFRIEND,
+            MsgConstant.KCHATTYPEGAMEMESSAGE,
+            MsgConstant.KCHATTYPENEARBY,
+            MsgConstant.KCHATTYPETEMPADDRESSBOOK,
+            MsgConstant.KCHATTYPECIRCLE,
+            MsgConstant.KCHATTYPETEMPWPA,
+            MsgConstant.KCHATTYPETEMPNEARBYPRO,
+        )
+
+        // MsgConstant: KATMEMSGTYPEINMSGBOX (1000), KANONYMOUSATMEMSGTYPEINMSGBOX (1001),
+        // KREPLYATMEMSGTYPEINMSGBOX (1002), KATALLMSGTYPEINMSGBOX (2000).
+        val AT_OR_REPLY_EVENT_TYPES = setOf(
+            MsgConstant.KATMEMSGTYPEINMSGBOX,
+            MsgConstant.KANONYMOUSATMEMSGTYPEINMSGBOX,
+            MsgConstant.KREPLYATMEMSGTYPEINMSGBOX,
+            MsgConstant.KATALLMSGTYPEINMSGBOX,
         )
     }
 
