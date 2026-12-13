@@ -57,6 +57,7 @@ bool resolve_symbols(JNIEnv *env, const ArtLibrary &art, const MethodLayout &lay
     uintptr_t suspend_dtor = resolve("_ZN3art16ScopedSuspendAllD2Ev");
     if (suspend_dtor == 0) suspend_dtor = resolve("_ZN3art16ScopedSuspendAllD1Ev");
     uintptr_t set_not_intrinsic = resolve("_ZN3art9ArtMethod15SetNotIntrinsicEv");
+    uintptr_t copy_from = resolve("_ZN3art9ArtMethod8CopyFromEPS0_NS_11PointerSizeE");
     uintptr_t quick_to_interpreter = resolve("art_quick_to_interpreter_bridge");
     if (quick_to_interpreter == 0) {
         quick_to_interpreter = probe_interpreter_entry(env, layout);
@@ -65,15 +66,16 @@ bool resolve_symbols(JNIEnv *env, const ArtLibrary &art, const MethodLayout &lay
     }
 
     if (suspend_ctor == 0 || suspend_dtor == 0 ||
-        quick_to_interpreter == 0) {
-        LOGE("art_hook_init: required ART entry missing: ctor=%#lx dtor=%#lx interpreter=%#lx",
-             suspend_ctor, suspend_dtor, quick_to_interpreter);
+        copy_from == 0 || quick_to_interpreter == 0) {
+        LOGE("art_hook_init: required ART entry missing: ctor=%#lx dtor=%#lx copy=%#lx interpreter=%#lx",
+             suspend_ctor, suspend_dtor, copy_from, quick_to_interpreter);
         return false;
     }
 
     result->suspend_ctor = reinterpret_cast<void *>(suspend_ctor);
     result->suspend_dtor = reinterpret_cast<void *>(suspend_dtor);
     result->set_not_intrinsic = reinterpret_cast<void *>(set_not_intrinsic);
+    result->copy_from = reinterpret_cast<void *>(copy_from);
     result->quick_to_interpreter = reinterpret_cast<void *>(quick_to_interpreter);
     return true;
 }

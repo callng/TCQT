@@ -39,6 +39,7 @@ struct RuntimeSymbols {
     void *suspend_ctor = nullptr;
     void *suspend_dtor = nullptr;
     void *set_not_intrinsic = nullptr;
+    void *copy_from = nullptr;
     void *quick_to_interpreter = nullptr;
 };
 // Layout and symbols are immutable after initialized is published with release semantics.

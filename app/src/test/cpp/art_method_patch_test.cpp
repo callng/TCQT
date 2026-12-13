@@ -47,6 +47,17 @@ bool art_hook_initialized() { return true; }
 namespace {
 void suspend_noop(void *, const char *, bool) {}
 void resume_noop(void *) {}
+void copy_from_stub(void *dst, void *src, uint32_t pointer_size) {
+    CHECK(pointer_size == sizeof(void *));
+    memcpy(dst, src, state().layout.method_size);
+}
+void copy_from_relocating_stub(void *dst, void *src, uint32_t pointer_size) {
+    copy_from_stub(dst, src, pointer_size);
+    uint32_t cls = 0;
+    memcpy(&cls, src, sizeof(cls));
+    uint32_t forwarded = cls + 0x1000;
+    memcpy(dst, &forwarded, sizeof(forwarded));
+}
 
 struct alignas(8) Method {
     uint32_t declaring_class = 0x100;
@@ -98,6 +109,7 @@ int main() {
     state().layout.entry_point_offset = 24;
     state().symbols.suspend_ctor = reinterpret_cast<void *>(suspend_noop);
     state().symbols.suspend_dtor = reinterpret_cast<void *>(resume_noop);
+    state().symbols.copy_from = reinterpret_cast<void *>(copy_from_stub);
     {
         Fixture f;
         f.foreign_stub();
@@ -245,4 +257,18 @@ int main() {
         std::printf("PASS: 32 hook/unhook pairs with 8192 extra mappings: %lld ms\n",
                     static_cast<long long>(elapsed));
     }
+    {
+        // Simulate ArtMethod::CopyFrom running Baker's read barrier during an
+        // active Concurrent Copying GC: backup receives the forwarded to-space
+        // declaring_class_ while target still holds the raw from-space root.
+        Fixture f;
+        f.target.declaring_class = 0x200;
+        f.generated[0].declaring_class = 0x300;
+        state().symbols.copy_from = reinterpret_cast<void *>(copy_from_relocating_stub);
+        CHECK(f.hook() == 0);
+        CHECK(f.generated[0].declaring_class == 0x1200);
+        CHECK(f.unhook() == 0);
+        state().symbols.copy_from = reinterpret_cast<void *>(copy_from_stub);
+    }
+    std::puts("PASS: CopyFrom read-barrier declaring_class relocation survives hook and unhook");
 }
