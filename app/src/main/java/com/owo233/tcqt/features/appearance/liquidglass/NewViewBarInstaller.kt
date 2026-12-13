@@ -56,6 +56,19 @@ internal object NewViewBarInstaller {
     /** A geometry change needs one post-layout snap before normal animations resume. */
     private var layoutSyncPending = false
 
+    // QQ may reveal the bar while it is still offscreen. Recapture the backdrop
+    // once at its resting position, even when the selected tab hasn't changed.
+    internal class GlassRefreshOnReturn {
+        private var pending = false
+
+        fun shouldRefresh(visible: Boolean, translationY: Float, alpha: Float): Boolean {
+            val atRest = visible && translationY == 0f && alpha == 1f
+            val refresh = pending && atRest
+            pending = !atRest
+            return refresh
+        }
+    }
+
     fun currentPager(): ViewGroup? = backdropRef.get()
     fun currentActivity(): Activity? = activityRef.get()
 
@@ -262,6 +275,7 @@ internal object NewViewBarInstaller {
         }
 
         refreshListener?.let { runCatching { host.viewTreeObserver.removeOnPreDrawListener(it) } }
+        val glassRefresh = if (liquid) GlassRefreshOnReturn() else null
         val listener = ViewTreeObserver.OnPreDrawListener {
             if (hostRef.get() !== host || !host.isAttachedToWindow) return@OnPreDrawListener true
             val current = FloatingBottomBarConfigStore.read()
@@ -279,6 +293,9 @@ internal object NewViewBarInstaller {
                 else -> {
                     val visible = TabViewOperations.followNativeBar(host, tabView, surface, indicator)
                     host.setShadowOffsetY(tabView.translationY, tabView.alpha)
+                    if (glassRefresh?.shouldRefresh(visible, tabView.translationY, tabView.alpha) == true) {
+                        surface.invalidate()
+                    }
                     if (!visible) return@OnPreDrawListener true
                     val scaleChanged = applyScale(current.scale, current.position)
                     applyPosition(current.position)
