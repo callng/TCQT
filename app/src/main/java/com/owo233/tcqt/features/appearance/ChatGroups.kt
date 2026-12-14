@@ -16,6 +16,7 @@ import com.owo233.tcqt.core.hook.hookAfter
 import com.owo233.tcqt.core.hook.hookReplace
 import com.owo233.tcqt.core.reflect.callOriginal
 import com.owo233.tcqt.features.appearance.chatgroups.ChatCategory
+import com.owo233.tcqt.features.appearance.chatgroups.ChatGroupConfig
 import com.owo233.tcqt.features.appearance.chatgroups.ChatGroupHeader
 import com.owo233.tcqt.features.appearance.chatgroups.ChatGroupSession
 import com.owo233.tcqt.features.appearance.chatgroups.RecentChatAccess
@@ -48,7 +49,7 @@ object ChatGroups : Feature(
         "unread_badge_mode", "未读数量显示", defaultValue = 1,
         options = listOf("全部未读", "仅@、回复和私聊", "不显示"),
     )
-    private var config by stringOption("config", "自定义分组", isHide = true)
+    private val config = stringOption("config", "自定义分组", isHide = true) { ChatGroupConfig.decode(it) }
 
     override fun getQueryMap(): Map<String, BaseMatcher> = mapOf(
         // Shared with StickySearchBar so the same host method is scanned only once.
@@ -178,8 +179,8 @@ object ChatGroups : Feature(
                 lateinit var created: ChatGroupSession
                 created = ChatGroupSession(
                     categories,
-                    { config },
-                    { config = it },
+                    config::readStored,
+                    config::replaceStored,
                     { QQInterfaces.currentUin },
                     { UnreadBadgeMode.fromOption(unreadBadgeMode) },
                 ) {

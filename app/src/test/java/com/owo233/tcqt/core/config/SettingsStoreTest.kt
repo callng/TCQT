@@ -45,6 +45,40 @@ class SettingsStoreTest {
         } finally { directory.deleteRecursively() }
     }
 
+    @Test fun singleSettingAndStructuredEditsReportCommitFailuresAndRejectStaleWrites() = withStore { _, backend, store ->
+        val delegate = TCQTSetting::class.java.getDeclaredField("config\$delegate")
+            .apply { isAccessible = true }.get(null)
+        val field = delegate.javaClass.getDeclaredField("_value").apply { isAccessible = true }
+        val previous = field.get(delegate)
+        field.set(delegate, store)
+        try {
+            val theme = ThemeSettings.KEY_THEME_MODE
+            backend.failNextWrite = true
+            assertFailsWith<IllegalStateException> { TCQTSetting.setString(theme, "light") }
+            assertEquals(null, store[theme])
+            TCQTSetting.setString(theme, "dark")
+            assertEquals("dark", store[theme])
+            assertFailsWith<IllegalArgumentException> { TCQTSetting.setBoolean(theme, true) }
+
+            backend.failNextWrite = true
+            assertFailsWith<IllegalStateException> { TCQTSetting.setValue("legacy", 42) }
+            assertEquals(mapOf<String, Any>(theme to "dark"), store.all())
+            TCQTSetting.setValue("legacy", 42)
+            assertEquals("INT", store["__type__legacy"])
+            assertEquals(42, TCQTSetting.getInt("legacy"))
+
+            TCQTSetting.replaceString("groups", "", "restored", "")
+            assertFailsWith<IllegalStateException> { TCQTSetting.replaceString("groups", "", "stale", "") }
+            backend.failNextWrite = true
+            assertFailsWith<IllegalStateException> { TCQTSetting.replaceString("groups", "restored", "edit", "") }
+            assertEquals("restored", store["groups"])
+            TCQTSetting.replaceString("groups", "restored", "edit", "")
+            assertEquals("edit", store["groups"])
+        } finally {
+            field.set(delegate, previous)
+        }
+    }
+
     @Test fun separateOwnersSeeChangesAndPreserveUnrelatedKeys() = withStore { dir, backend, first ->
         val second = SettingsStore(dir, "TCQT", backend::open)
         assertEquals(null, second["first"])

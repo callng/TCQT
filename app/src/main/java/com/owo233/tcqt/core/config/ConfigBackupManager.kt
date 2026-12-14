@@ -29,29 +29,13 @@ object ConfigBackupManager {
         useArrayPolymorphism = false
     }
 
-    fun getBackupDirectoryUri(): Uri? {
-        val uriString = TCQTSetting.getRawString(KEY_BACKUP_DIRECTORY_URI)
-        return uriString.ifBlank { null }?.toUri()
-    }
-
-    fun saveBackupDirectoryUri(uri: Uri) {
-        TCQTSetting.putRawString(KEY_BACKUP_DIRECTORY_URI, uri.toString())
-    }
-
-    fun clearBackupDirectoryUri() {
-        TCQTSetting.remove(KEY_BACKUP_DIRECTORY_URI)
-    }
-
-    fun isBackupDirectoryUriValid(context: Context, uri: Uri): Boolean {
+    private fun writableDirectory(context: Context, uri: Uri): DocumentFile? {
         return try {
-            if (!DocumentsContract.isTreeUri(uri)) {
-                return false
-            }
-            val documentFile = DocumentFile.fromTreeUri(context, uri)
-            documentFile?.exists() == true && documentFile.canWrite()
+            if (!DocumentsContract.isTreeUri(uri)) return null
+            DocumentFile.fromTreeUri(context, uri)?.takeIf { it.isDirectory && it.canWrite() }
         } catch (e: Exception) {
             Log.w("Backup directory URI invalid", e)
-            false
+            null
         }
     }
 
@@ -72,12 +56,15 @@ object ConfigBackupManager {
         val value: String
     )
 
-    sealed class RestoreResult {
-
-        data class Success(val count: Int) : RestoreResult()
-        object InvalidFile : RestoreResult()
-        object VersionMismatch : RestoreResult()
-        data class Error(val exception: Exception) : RestoreResult()
+    sealed interface Result {
+        data object ChooseDirectory : Result
+        data object InvalidDirectory : Result
+        data object BackedUp : Result
+        data object BackupFailed : Result
+        data class Restored(val count: Int, val settings: Map<String, Any>) : Result
+        data object InvalidFile : Result
+        data object VersionMismatch : Result
+        data class RestoreFailed(val exception: Exception) : Result
     }
 
     fun generateBackupFileName(): String {
@@ -86,92 +73,57 @@ object ConfigBackupManager {
         return "${TCQTBuild.APP_NAME}_Backup_$timestamp.json"
     }
 
-    fun backupConfigToDirectory(context: Context, directoryUri: Uri): Boolean {
+    fun backup(context: Context, selected: Uri? = null, flags: Int = 0): Result {
         return try {
-            val tree = DocumentFile.fromTreeUri(context, directoryUri)
-            if (tree == null || !tree.exists() || !tree.canWrite() || !tree.isDirectory) {
-                Log.e("Backup failed: invalid directory uri = $directoryUri")
-                return false
+            val directory = selected ?: TCQTSetting.getRawString(KEY_BACKUP_DIRECTORY_URI)
+                .takeIf(String::isNotBlank)?.toUri() ?: return Result.ChooseDirectory
+            val tree = writableDirectory(context, directory)
+                ?: return if (selected == null) Result.ChooseDirectory else Result.InvalidDirectory
+            if (selected != null) {
+                runCatching { context.contentResolver.takePersistableUriPermission(selected, flags) }
+                    .onFailure { Log.w("Failed to persist backup directory permission", it) }
             }
 
             val fileName = generateBackupFileName()
-
-            val settings = mutableListOf<SettingItem>()
-
-            val settingMap = TCQTSetting.settingMap
-            for ((key, setting) in settingMap) {
-                if (!isDefaultValue(setting)) {
-                    val typeStr = setting.type.name
-                    val valueStr = getValueAsString(setting)
-                    settings.add(SettingItem(key, typeStr, valueStr))
-                }
+            val definitions = TCQTSetting.settingMap
+            val settings = TCQTSetting.snapshot(definitions).mapNotNull { (key, value) ->
+                val setting = definitions.getValue(key)
+                if (value == setting.default) null else SettingItem(key, setting.type.name, value.toString())
             }
-
-            val backupData = BackupData(settings = settings)
-            val jsonStr = json.encodeToString(backupData)
-
-            val file = tree.createFile("application/json", fileName)
-                ?: run {
-                    Log.e("Backup failed: createFile returned null")
-                    return false
-                }
-
-            context.contentResolver.openOutputStream(file.uri, "wt")?.use { output ->
-                output.write(jsonStr.toByteArray(Charsets.UTF_8))
-                output.flush()
-            } ?: run {
-                Log.e("Backup failed: openOutputStream returned null")
-                return false
+            val bytes = json.encodeToString(BackupData(settings = settings)).toByteArray(Charsets.UTF_8)
+            check(bytes.size <= ConfigRestorePlan.MAX_BYTES) { "Backup too large" }
+            val file = checkNotNull(tree.createFile("application/json", fileName)) { "Cannot create backup" }
+            checkNotNull(context.contentResolver.openOutputStream(file.uri, "wt")) { "Cannot open backup" }
+                .use { it.write(bytes) }
+            if (selected != null) {
+                runCatching { TCQTSetting.putRawString(KEY_BACKUP_DIRECTORY_URI, selected.toString()) }
+                    .onFailure { Log.w("Failed to remember backup directory", it) }
             }
-
             Log.d("Backup successful: ${settings.size} settings saved to $fileName")
-            true
+            Result.BackedUp
         } catch (e: Exception) {
             Log.e("Backup to directory failed", e)
-            false
+            Result.BackupFailed
         }
     }
 
-    private fun isDefaultValue(setting: TCQTSetting.Setting<out Any>): Boolean {
-        return try {
-            val currentValue = setting.getValue()
-            val defaultValue = getDefaultValue(setting)
-            currentValue == defaultValue
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    private fun getDefaultValue(setting: TCQTSetting.Setting<out Any>): Any? {
-        return setting.default
-    }
-
-    fun restoreConfig(context: Context, uri: Uri): RestoreResult {
+    fun restoreConfig(context: Context, uri: Uri): Result {
         return try {
             val jsonStr = context.contentResolver.openInputStream(uri)?.use { input ->
                 ConfigRestorePlan.read(input)
-            } ?: return RestoreResult.InvalidFile
-            val plan = ConfigRestorePlan.decode(jsonStr, TCQTSetting.settingMap.mapValues { it.value.type.name })
+            } ?: return Result.InvalidFile
+            val definitions = TCQTSetting.settingMap
+            val plan = ConfigRestorePlan.decode(jsonStr, definitions)
+            val settings = TCQTSetting.snapshot(definitions, plan.values)
             TCQTSetting.restore(plan)
-            RestoreResult.Success(plan.values.size)
+            Result.Restored(plan.values.size, settings)
         } catch (_: ConfigRestorePlan.VersionMismatch) {
-            RestoreResult.VersionMismatch
+            Result.VersionMismatch
         } catch (_: IllegalArgumentException) {
-            RestoreResult.InvalidFile
+            Result.InvalidFile
         } catch (e: Exception) {
             Log.e("Restore failed", e)
-            RestoreResult.Error(e)
+            Result.RestoreFailed(e)
         }
     }
-
-    private fun getValueAsString(setting: TCQTSetting.Setting<out Any>): String {
-        return when (setting.type) {
-            TCQTSetting.SettingType.BOOLEAN -> setting.getValue().toString()
-            TCQTSetting.SettingType.INT, TCQTSetting.SettingType.INT_MULTI -> setting.getValue()
-                .toString()
-
-            TCQTSetting.SettingType.STRING -> setting.getValue().toString()
-        }
-    }
-
 }

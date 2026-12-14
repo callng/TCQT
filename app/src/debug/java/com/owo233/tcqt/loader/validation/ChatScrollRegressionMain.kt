@@ -3,6 +3,7 @@ package com.owo233.tcqt.loader.validation
 import android.os.Looper
 import com.owo233.tcqt.core.config.ConfigRestorePlan
 import com.owo233.tcqt.core.config.SettingsStore
+import com.owo233.tcqt.core.config.TCQTSetting
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -40,7 +41,8 @@ object ChatScrollRegressionMain {
                 val entries = JSONObject(text).getJSONArray("settings")
                 val schema = (0 until entries.length()).associate {
                     val item = entries.getJSONObject(it)
-                    item.getString("key") to item.getString("type")
+                    val key = item.getString("key")
+                    key to TCQTSetting.Setting<Any>(key, TCQTSetting.SettingType.valueOf(item.getString("type")))
                 }
                 val plan = ConfigRestorePlan.decode(text, schema)
                 store.update { it.putAll(plan.values) }

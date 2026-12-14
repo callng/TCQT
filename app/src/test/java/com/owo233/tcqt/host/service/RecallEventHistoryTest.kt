@@ -1,17 +1,84 @@
 package com.owo233.tcqt.host.service
 
+import com.owo233.tcqt.core.config.SettingsBackend
+import com.owo233.tcqt.core.config.SettingsStore
 import kotlinx.serialization.json.Json
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class RecallEventHistoryTest {
     private val key = RecallManager.MessageKey("u_self", 1, "u_peer", 3920)
+    @get:Rule val folder = TemporaryFolder()
+    private var stored = mapOf<String, Any>("messages" to Json.encodeToString(listOf(key)))
+    private var failWrite = false
+
+    private fun owner() = StoredRecallHistory(SettingsStore(folder.root, "RecalledMessages") {
+        object : SettingsBackend {
+            override fun read() = stored
+            override fun replace(values: Map<String, Any>) {
+                check(!failWrite)
+                stored = values
+            }
+            override fun close() = Unit
+        }
+    })
+
+    @Test
+    fun independentOwnersSeeLegacyMessagesAdditionsAndRemovals() {
+        val main = owner()
+        val msf = owner()
+        val first = key.copy(msgSeq = 101)
+        val second = key.copy(msgSeq = 102)
+        assertTrue(main.containsAny(setOf(key)))
+        assertFalse(msf.containsAny(setOf(first)))
+        assertTrue(main.add(first))
+        assertTrue(msf.containsAny(setOf(first)))
+        assertTrue(msf.add(second))
+        assertFalse(main.add(second))
+        assertTrue(main.remove(key))
+        assertFalse(msf.containsAny(setOf(key)))
+        assertEquals(listOf(first, second), Json.decodeFromString<List<RecallManager.MessageKey>>(stored["messages"] as String))
+        assertFalse(owner().add(first))
+    }
+
+    @Test
+    fun failedCommitCanBeRetriedByTheSameOwner() {
+        val history = owner()
+        val added = key.copy(msgSeq = 42)
+        failWrite = true
+        assertFailsWith<IllegalStateException> { history.add(added) }
+        assertFalse(history.containsAny(setOf(added)))
+        failWrite = false
+        assertTrue(history.add(added))
+        assertTrue(owner().containsAny(setOf(added)))
+    }
+
+    @Test
+    fun simultaneousOwnersOnlyClaimAnEventOnceAndKeepTheNewest2048() {
+        val messages = (1L..2048L).map { key.copy(msgSeq = it) }
+        stored = mapOf("messages" to Json.encodeToString(messages))
+        val owners = listOf(owner(), owner())
+        val start = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val claims = owners.map { history -> pool.submit(Callable { start.await(); history.add(key) }) }
+            start.countDown()
+            assertEquals(1, claims.count { it.get(5, TimeUnit.SECONDS) })
+            val saved = Json.decodeFromString<List<RecallManager.MessageKey>>(stored["messages"] as String)
+            assertEquals(messages.drop(1) + key, saved)
+        } finally {
+            pool.shutdownNow()
+        }
+    }
 
     @Test
     fun refreshCannotLaunchSecondLookupWhileFirstGrayTipIsPending() {

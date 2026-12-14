@@ -192,8 +192,10 @@ abstract class Feature(
         placeholder: String = "",
         isHide: Boolean = false,
         isColor: Boolean = false,
+        validateBackup: ((String) -> Unit)? = null,
     ): StringOption = register(
-        StringOption(key, settingKey, name, defaultValue, desc, placeholder, isHide, isColor = isColor)
+        StringOption(key, settingKey, name, defaultValue, desc, placeholder, isHide,
+            isColor = isColor, validateBackup = validateBackup)
     )
 
     /** PNG 图标选择器，空值表示使用宿主默认图标。 */

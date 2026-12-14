@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ResultReceiver
+import org.json.JSONObject
 import com.owo233.tcqt.annotations.RegisterAction
 import com.owo233.tcqt.api.Feature
 import com.owo233.tcqt.api.Requires
@@ -39,6 +40,37 @@ object SkipMiniAppRewardAd : Feature(
         hookAdActivityCreated()
         hookGdtEntry()
         hookAmsFallback()
+        hookRewardedVideoInformDelay()
+    }
+
+    private fun hookRewardedVideoInformDelay() {
+        val pluginClass = "com.tencent.qqmini.sdk.plugins.RewardedVideoAdPlugin".toClass
+        val informJs = pluginClass.findMethod {
+            name = "informJs"
+            paramCount = 3
+        }
+        listOf("handleLoadAndInformJs" to "load", "handleShowAndInformJs" to "show").forEach { [methodName, state] ->
+            pluginClass.findMethod {
+                name = methodName
+                paramCount = 3
+            }.hookBefore { param ->
+                val plugin = param.thisObject ?: return@hookBefore
+                val req = param.args[0]
+                val isSucc = param.args[1] as? Boolean ?: return@hookBefore
+                val compId = param.args[2] as? String
+                if (postCompletion {
+                        val json = JSONObject().apply {
+                            put("state", state)
+                            if (!compId.isNullOrEmpty()) put("compId", compId)
+                            put("status", if (isSucc) "ok" else "error")
+                        }
+                        informJs.invoke(plugin, req, json, "onRewardedVideoShowDone")
+                    }
+                ) {
+                    param.result = null
+                }
+            }
+        }
     }
 
     private fun hookGdtEntry() {

@@ -26,16 +26,18 @@ class GuidEditorDialog(
     @Composable
     override fun DialogContent() {
         var guid by remember { mutableStateOf(initialGuid) }
-        var error by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf<String?>(null) }
+        fun commit(write: () -> Unit) {
+            runCatching(write)
+                .onSuccess { dismissWithAnimation() }
+                .onFailure { error = "配置保存失败，请重试" }
+        }
         HostDialog(isVisible, ::dismissWithAnimation, ::dismissImmediately) {
             DialogForm(
                 title = "设置自定义 GUID",
                 actions = {
                     ActionButton(
-                        onClick = {
-                            dismissWithAnimation()
-                            onRestore()
-                        },
+                        onClick = { commit(onRestore) },
                         enabled = restoreEnabled,
                         modifier = Modifier.weight(1f),
                     ) {
@@ -48,10 +50,9 @@ class GuidEditorDialog(
                         onClick = {
                             val value = guid.trim()
                             if (value.isNotEmpty() && !value.matches(Regex("[a-fA-F0-9]{32}"))) {
-                                error = true
+                                error = "请输入 32 位十六进制字符，或留空以禁用"
                             } else {
-                                dismissWithAnimation()
-                                onSave(value)
+                                commit { onSave(value) }
                             }
                         },
                         primary = true,
@@ -65,23 +66,24 @@ class GuidEditorDialog(
                     value = guid,
                     onValueChange = {
                         guid = it
-                        error = false
+                        error = null
                     },
                     label = "32 位 GUID（留空以禁用）",
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (error)
+                error?.let { message ->
                     Text(
-                        "请输入 32 位十六进制字符，或留空以禁用",
+                        message,
                         color = MiuixTheme.colorScheme.error,
                         style = MiuixTheme.textStyles.footnote1,
                     )
+                }
                 ActionButton(
                     onClick = {
                         guid =
                             buildString(32) { repeat(32) { append("0123456789abcdef".random()) } }
-                        error = false
+                        error = null
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {

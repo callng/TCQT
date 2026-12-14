@@ -75,7 +75,10 @@ internal object RuntimeValidation {
                         "02" -> {
                             val store = SettingsStore(File(app.filesDir, ".tcqt/validation/restore"), "test")
                             store.replace(mapOf("enabled" to false, "mask" to 3, "local" to "preserved"))
-                            val schema = mapOf("enabled" to "BOOLEAN", "mask" to "INT_MULTI")
+                            val schema = mapOf(
+                                "enabled" to TCQTSetting.Setting("enabled", TCQTSetting.SettingType.BOOLEAN, false),
+                                "mask" to TCQTSetting.Setting("mask", TCQTSetting.SettingType.INT_MULTI, 0),
+                            )
                             val valid = """{"marker":"TCQT_CONFIG_BACKUP","version":1,"settings":[{"key":"enabled","type":"BOOLEAN","value":"true"}]}"""
                             listOf("{}", valid.replace("true", "bad"), valid.replace("enabled", "unknown")).forEach {
                                 check(runCatching { ConfigRestorePlan.decode(it, schema).applyTo(store) }.isFailure)

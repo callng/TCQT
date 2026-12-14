@@ -2,12 +2,75 @@ package com.owo233.tcqt.core.dexkit
 
 import com.owo233.tcqt.api.Feature
 import com.owo233.tcqt.api.Requires
+import com.owo233.tcqt.core.action.ActionDescriptor
+import com.owo233.tcqt.core.action.ActionPriority
+import com.owo233.tcqt.core.action.ActionProcess
+import com.owo233.tcqt.core.action.ActionRegistry
 import org.luckypray.dexkit.query.FindClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DexKitTaskQueryTest {
+    private object MainTask : Feature(key = "main_task", name = "主进程任务"), DexKitTask {
+        var builds = 0
+        override fun install() = Unit
+        override fun getQueryMap() = mapOf("main" to FindClass()).also { builds++ }
+    }
+
+    private object MsfTask : Feature(key = "msf_task", name = "消息进程任务"), DexKitTask {
+        override fun install() = Unit
+        override fun getCacheKeys() = setOf("msf")
+    }
+
+    private val descriptors = listOf(
+        ActionDescriptor(MainTask::class.java, setOf(ActionProcess.MAIN), ActionPriority.EARLY),
+        ActionDescriptor(MsfTask::class.java, setOf(ActionProcess.MSF), ActionPriority.EARLY),
+    )
+    private val cache = mapOf("main" to "LMain;", "msf" to "LMsf;")
+
+    @Test
+    fun startupCollectsKeysOnceInMainAndSkipsUnrelatedTasksInOtherProcesses() {
+        MainTask.builds = 0
+        val msf = DexKitFinder.planStartup(ActionProcess.MSF, descriptors, cache, true, true)
+        ActionRegistry.buildPlan(ActionProcess.MSF, msf.skippedActions)
+        assertEquals(0, MainTask.builds)
+        assertTrue(msf.skippedActions.isEmpty())
+        assertFalse(msf.needsFind)
+
+        val main = DexKitFinder.planStartup(ActionProcess.MAIN, descriptors, cache, true, true)
+        ActionRegistry.buildPlan(ActionProcess.MAIN, main.skippedActions)
+        assertEquals(1, MainTask.builds)
+        assertTrue(main.skippedActions.isEmpty())
+        assertFalse(main.needsFind)
+    }
+
+    @Test
+    fun mainScansMissingAndObsoleteKeysButDoesNotRescanKnownFailures() {
+        val missing = DexKitFinder.planStartup(ActionProcess.MAIN, descriptors, cache - "msf", true, true)
+        assertTrue(missing.needsFind)
+        val msf = DexKitFinder.planStartup(ActionProcess.MSF, descriptors, emptyMap(), false, false)
+        assertFalse(msf.needsFind)
+        assertEquals(setOf<Class<*>>(MsfTask::class.java), msf.skippedActions)
+
+        val stale = DexKitFinder.planStartup(ActionProcess.MAIN, descriptors, cache + ("old" to ""), true, true)
+        assertTrue(stale.needsFind)
+        val failed = DexKitFinder.planStartup(ActionProcess.MAIN, descriptors, cache + ("main" to ""), true, true)
+        assertEquals(setOf<Class<*>>(MainTask::class.java), failed.skippedActions)
+        assertFalse(failed.needsFind)
+    }
+
+    @Test
+    fun moduleChangeReusesDescriptorsUntilRescanButHostChangeBlocksThem() {
+        val module = DexKitFinder.planStartup(ActionProcess.MAIN, descriptors, cache, true, false)
+        assertTrue(module.needsFind)
+        assertTrue(module.skippedActions.isEmpty())
+        val host = DexKitFinder.planStartup(ActionProcess.MAIN, descriptors, cache, false, false)
+        assertTrue(host.needsFind)
+        assertTrue(MainTask::class.java in host.skippedActions)
+    }
+
     @Test
     fun unavailableFeaturesAreSkippedBeforeCollectingTheirKeysOrQueries() {
         val unavailable = object : Feature(
@@ -44,8 +107,8 @@ class DexKitTaskQueryTest {
         }
 
         val selected = selectDexKitTasks(listOf(unavailable, available))
-        assertEquals(listOf(available), selected)
-        assertEquals(setOf("shared"), selected.flatMap { it.getCacheKeys() }.toSet())
+        assertEquals(listOf(available), selected.keys.toList())
+        assertEquals(setOf("shared"), selected.getValue(available))
     }
 
     @Test
@@ -62,7 +125,7 @@ class DexKitTaskQueryTest {
 
         assertTrue(selectDexKitTasks(listOf(task)).isEmpty())
         allowed = true
-        assertEquals(listOf(task), selectDexKitTasks(listOf(task)))
+        assertEquals(listOf(task), selectDexKitTasks(listOf(task)).keys.toList())
         allowed = false
         assertTrue(selectDexKitTasks(listOf(task)).isEmpty())
     }

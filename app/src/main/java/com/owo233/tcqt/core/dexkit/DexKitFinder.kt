@@ -3,6 +3,8 @@ package com.owo233.tcqt.core.dexkit
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import com.owo233.tcqt.core.action.ActionDescriptor
+import com.owo233.tcqt.core.action.ActionProcess
 import com.owo233.tcqt.core.action.ActionRegistry
 import com.owo233.tcqt.core.action.ActionSpec
 import com.owo233.tcqt.core.env.HookEnv
@@ -28,13 +30,43 @@ internal object DexKitFinder {
     private var resumeCallback: Application.ActivityLifecycleCallbacks? = null
     private val findStarted = AtomicBoolean(false)
 
-    private val allTasks: List<DexKitTask> by lazy {
-        GeneratedActionList.ACTIONS
-            .filter { DexKitTask::class.java.isAssignableFrom(it) }
-            .mapNotNull { clazz ->
-                ActionRegistry.instanceOf(clazz) as? DexKitTask
-            }
+    data class Startup(val skippedActions: Set<Class<*>>, val needsFind: Boolean)
+
+    fun prepareStartup(proc: ActionProcess, hostCode: DexKitHostCode): Startup {
+        val versionMatched = DexKitCache.initCache(hostCode)
+        return planStartup(
+            proc, GeneratedActionList.DESCRIPTORS, DexKitCache.cacheMap,
+            hostMatched = DexKitCache.isHostVersionMatched && DexKitCache.isHostCodeMatched,
+            versionMatched = versionMatched,
+        )
     }
+
+    internal fun planStartup(
+        proc: ActionProcess,
+        descriptors: List<ActionDescriptor>,
+        cache: Map<String, String>,
+        hostMatched: Boolean,
+        versionMatched: Boolean,
+    ): Startup {
+        val tasks = tasksFor(proc, descriptors)
+        val skipped = mutableSetOf<Class<*>>()
+        for ([task, keys] in tasks) {
+            if (!hostMatched || keys.any { cache[it].isNullOrEmpty() }) skipped.add(task.javaClass)
+        }
+        // 空描述符表示已扫描失败，跳过关联功能，但只在缺键、过期或版本变化时重扫。
+        val needsFind = proc == ActionProcess.MAIN &&
+            (!versionMatched || tasks.values.flatten().toSet() != cache.keys)
+        return Startup(skipped, needsFind)
+    }
+
+    // MAIN 为所有进程维护共享缓存。其他进程先按元数据过滤，避免初始化无关功能。
+    private fun tasksFor(proc: ActionProcess, descriptors: List<ActionDescriptor>) =
+        selectDexKitTasks(descriptors.mapNotNull { descriptor ->
+            if (proc != ActionProcess.MAIN && !descriptor.matches(proc)) return@mapNotNull null
+            val cls = descriptor.actionClass
+            if (!DexKitTask::class.java.isAssignableFrom(cls)) return@mapNotNull null
+            ActionRegistry.instanceOf(cls) as? DexKitTask
+        })
 
     fun doFind(
         classLoader: ClassLoader = HookEnv.hostClassLoader,
@@ -45,27 +77,6 @@ internal object DexKitFinder {
             }
         }
     }
-
-    fun needsFind(): Boolean {
-        val keys = getAllTaskKeys()
-        return getMissingKeys().isNotEmpty() || DexKitCache.cacheMap.keys.any { it !in keys }
-    }
-
-    fun getMissingKeys(): Set<String> {
-        val allKeys = getAllTaskKeys()
-        if (!DexKitCache.isHostVersionMatched || !DexKitCache.isHostCodeMatched) {
-            return allKeys
-        }
-        return allKeys.filter { it !in DexKitCache.cacheMap }.toSet()
-    }
-
-    private fun getAllTaskKeys(): Set<String> {
-        return getTasks()
-            .flatMap { it.getCacheKeys() }
-            .toSet()
-    }
-
-    private fun getTasks(): List<DexKitTask> = selectDexKitTasks(allTasks)
 
     private fun waitForHostResume(classLoader: ClassLoader) {
         if (findStarted.get() || resumeCallback != null) return
@@ -100,12 +111,12 @@ internal object DexKitFinder {
             val partialFind = snapshot.versionMatched
             // Re-evaluate Requires for each scan, then use the same eligible task
             // snapshot for key collection, execution, cache cleanup and failure owners.
-            val availableTasks = getTasks()
+            val availableTasks = tasksFor(ActionProcess.MAIN, GeneratedActionList.DESCRIPTORS)
             val oldCache = snapshot.values
-            val allKeys = availableTasks.flatMap { it.getCacheKeys() }.toSet()
+            val allKeys = availableTasks.values.flatten().toSet()
 
             val tasks = if (partialFind) {
-                availableTasks.filter { task -> task.getCacheKeys().any { it !in oldCache } }
+                availableTasks.filterValues { keys -> keys.any { it !in oldCache } }
             } else {
                 availableTasks
             }
@@ -117,15 +128,15 @@ internal object DexKitFinder {
                 allKeys.associateWith { "" }.toMutableMap()
             }
 
-            val scanKeys = tasks.flatMap { it.getCacheKeys() }.toSet().filterTo(mutableSetOf()) {
+            val scanKeys = tasks.values.flatten().filterTo(mutableSetOf()) {
                 !partialFind || newCache[it].isNullOrEmpty()
             }
             // Shared keys affect every declaring feature, including owners not executed
             // in this incremental scan. Read Feature metadata through the core interface.
-            val ownersByKey = availableTasks.flatMap { task ->
-                task.getCacheKeys().map { key -> key to task }
+            val ownersByKey = availableTasks.flatMap { [task, keys] ->
+                keys.map { key -> key to task }
             }.groupBy({ it.first }, { it.second })
-            val featureNamesByKey = ownersByKey.mapValues { (_, owners) ->
+            val featureNamesByKey = ownersByKey.mapValues { [_, owners] ->
                 owners.map { (it as? ActionSpec)?.name ?: it.javaClass.name }.distinct()
             }
             Log.i("DexKit 开始${if (partialFind) "增量" else "全量"}扫描: ${snapshot.name}, ${scanKeys.size} 项")
@@ -160,22 +171,22 @@ internal object DexKitFinder {
             runCatching {
                 if (tasks.isNotEmpty()) {
                     DexKitBridge.create(classLoader, true).use { bridge ->
-                        tasks.forEach { task ->
+                        tasks.forEach { [task, keys] ->
                             coroutineContext.ensureActive()
                             progress.beginFeature(
                                 (task as? ActionSpec)?.name ?: task.javaClass.simpleName,
-                                task.getCacheKeys(),
+                                keys,
                             )
                             runCatching { task.execute(bridge, newCache, tracker) }
                                 .onFailure {
                                     LogUtils.xposedNoFilter.e(
                                         "DexKit 任务执行异常: 关联功能=${task.scanOwner}, " +
-                                            "keys=${task.getCacheKeys().joinToString()}",
+                                            "keys=${keys.joinToString()}",
                                         it,
                                     )
                                 }
                             // Include keys skipped by an early return or a task-level exception.
-                            task.getCacheKeys().forEach(tracker::markCompleted)
+                            keys.forEach(tracker::markCompleted)
                             progress.endFeature()?.let { feature ->
                                 LogUtils.xposedNoFilter.i(
                                     "DexKit 功能扫描结束: ${task.scanOwner}, " +
@@ -227,14 +238,17 @@ private val DexKitTask.scanOwner: String
     get() = (this as? ActionSpec)?.let { "${it.name} (featureKey=${it.key})" } ?: javaClass.name
 
 /** Feature.onInit evaluates Requires without depending on the user's enable switch. */
-internal fun selectDexKitTasks(tasks: List<DexKitTask>): List<DexKitTask> = tasks.filter { task ->
-    val available = runCatching { (task as? ActionSpec)?.onInit() ?: true }
-        .onFailure {
-            LogUtils.xposedNoFilter.e("DexKit 功能条件判断异常，跳过扫描: ${task.scanOwner}", it)
-        }
-        .getOrDefault(false)
-    // Do not even construct queries or collect cache keys for an unavailable feature.
-    available && task.getCacheKeys().isNotEmpty()
+internal fun selectDexKitTasks(tasks: List<DexKitTask>): Map<DexKitTask, Set<String>> = buildMap {
+    for (task in tasks) {
+        val available = runCatching { (task as? ActionSpec)?.onInit() ?: true }
+            .onFailure {
+                LogUtils.xposedNoFilter.e("DexKit 功能条件判断异常，跳过扫描: ${task.scanOwner}", it)
+            }
+            .getOrDefault(false)
+        if (!available) continue
+        val keys = task.getCacheKeys()
+        if (keys.isNotEmpty()) put(task, keys)
+    }
 }
 
 interface DexKitTask {

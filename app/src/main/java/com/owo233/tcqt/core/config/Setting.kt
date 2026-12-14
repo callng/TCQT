@@ -101,6 +101,7 @@ class StringSetting(
     val isPngIcon: Boolean = false,
     val isColor: Boolean = false,
     val isContactPicker: Boolean = false,
+    val validateBackup: ((String) -> Unit)? = null,
 ) : Setting<String>()
 
 /**

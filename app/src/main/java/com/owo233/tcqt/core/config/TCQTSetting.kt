@@ -72,6 +72,12 @@ internal object TCQTSetting {
 
     internal fun restore(plan: ConfigRestorePlan) = plan.applyTo(config)
 
+    /** Resolve all registered values from one generation, including defaults for missing keys. */
+    fun snapshot(
+        definitions: Map<String, Setting<out Any>>,
+        stored: Map<String, Any> = config.all(),
+    ): Map<String, Any> = definitions.mapValues { [key, setting] -> setting.resolve(stored[key]) }
+
     /** 指定 key 是否已有持久化值。 */
     fun containsKey(key: String): Boolean {
         return config.contains(key)
@@ -92,6 +98,12 @@ internal object TCQTSetting {
     /** 以原始字符串形式写入，跳过类型检查。 */
     fun putRawString(key: String, value: String) {
         config.put(key, value)
+    }
+
+    /** A structured editor must only replace the snapshot from which it built its changes. */
+    fun replaceString(key: String, expected: String, value: String, default: String) = config.update { current ->
+        check((current[key] ?: default) == expected) { "配置已更新，请重新打开编辑页面" }
+        current[key] = value
     }
 
     /** 删除指定 key 的持久化值。 */
@@ -140,30 +152,17 @@ internal object TCQTSetting {
     /**
      * 按泛型类型写入：优先走 [settingMap] 的注册项，未注册时按类型标记写入存储。
      *
-     * 支持 Boolean / Int / String；类型不匹配时记错误日志并丢弃写入。
+     * 类型或提交失败交由调用方处理，保证编辑器只在写入成功后更新状态。
      */
     inline fun <reified T : Any> setValue(key: String, value: T) {
-        runCatching {
-            val setting = registeredSetting(key)
-            if (setting != null) {
-                val requestedType = inferSettingType<T>()
-                val isCompatible = setting.type == requestedType ||
-                        (setting.type == SettingType.INT_MULTI && requestedType == SettingType.INT) ||
-                        (setting.type == SettingType.INT && requestedType == SettingType.INT_MULTI)
-                if (!isCompatible) {
-                    Log.e("Type mismatch for key: $key, expected: ${setting.type}, requested: $requestedType")
-                    return
-                }
-                @Suppress("UNCHECKED_CAST")
-                (setting as Setting<T>).setValue(value)
-                return
-            }
-
-            val type = inferSettingType<T>()
-            saveStoredType(key, type)
-            writeToStorage(key, value)
-        }.onFailure {
-            Log.e("Failed to set value for key: $key", it)
+        if (registeredSetting(key) != null) {
+            applyEdits(mapOf(key to value))
+            return
+        }
+        val type = inferSettingType<T>()
+        config.update { current ->
+            current["__type__$key"] = type.name
+            current[key] = value
         }
     }
 
@@ -179,26 +178,12 @@ internal object TCQTSetting {
         }
     }
 
-    private fun saveStoredType(key: String, type: SettingType) {
-        val typeKey = "__type__$key"
-        config.put(typeKey, type.name)
-    }
-
     @Suppress("UNCHECKED_CAST")
     private inline fun <reified T : Any> readFromStorageByType(key: String, type: SettingType): T? {
         return when (type) {
             SettingType.BOOLEAN -> (config[key] as? Boolean ?: false) as T
             SettingType.INT, SettingType.INT_MULTI -> (config[key] as? Int ?: 0) as T
             SettingType.STRING -> (config[key] as? String ?: "") as T
-        }
-    }
-
-    private inline fun <reified T : Any> writeToStorage(key: String, value: T) {
-        when (T::class) {
-            Boolean::class -> config.put(key, value as Boolean)
-            Int::class -> config.put(key, value as Int)
-            String::class -> config.put(key, value.toString())
-            else -> Log.e("Unsupported type for key: $key, type: ${T::class}")
         }
     }
 
@@ -233,15 +218,18 @@ internal object TCQTSetting {
     class Setting<T : Any>(
         val key: String,
         val type: SettingType,
-        val default: T? = null
+        val default: T? = null,
+        val validateBackup: ((String) -> Unit)? = null,
     ) {
 
+        fun getValue(): T = resolve(config[key])
+
         @Suppress("UNCHECKED_CAST")
-        fun getValue(): T {
+        internal fun resolve(value: Any?): T {
             return when (type) {
-                SettingType.BOOLEAN -> config[key] as? Boolean ?: default as? Boolean ?: false
-                SettingType.INT, SettingType.INT_MULTI -> config[key] as? Int ?: default as? Int ?: 0
-                SettingType.STRING -> config[key] as? String ?: default as? String ?: ""
+                SettingType.BOOLEAN -> value as? Boolean ?: default as? Boolean ?: false
+                SettingType.INT, SettingType.INT_MULTI -> value as? Int ?: default as? Int ?: 0
+                SettingType.STRING -> value as? String ?: default as? String ?: ""
             } as T
         }
 

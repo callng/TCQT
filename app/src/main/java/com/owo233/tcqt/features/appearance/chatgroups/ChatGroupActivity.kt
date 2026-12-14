@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,9 +65,13 @@ class ChatGroupActivity : CompatibleComposeActivity() {
         }
         val account = session.editingAccount()
         setHostContent {
+            var revision by rememberSaveable { mutableLongStateOf(session.groupsRevision) }
             ChatGroupManager(groups = session.groups, chats = session.chats, tabs = session.tabs,
                 initialGroupId = intent.getStringExtra("group"),
-                onSave = { session.save(it, account) }, onClose = ::finish)
+                onSave = {
+                    session.save(it, account, revision)
+                    revision = session.groupsRevision
+                }, onClose = ::finish)
         }
     }
 
@@ -96,9 +101,9 @@ internal fun ChatGroupManager(
     val direct = initial != null
     var editingId by rememberSaveable { mutableStateOf(initial?.id) }
     var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
-    var members by rememberSaveable { mutableStateOf(HashMap(initial?.members.orEmpty())) }
+    var members by rememberSaveable { mutableStateOf(initial?.members.orEmpty()) }
     var picking by rememberSaveable { mutableStateOf(initialPicker && initial != null) }
-    var pickedMembers by rememberSaveable { mutableStateOf(HashMap(initial?.members.orEmpty())) }
+    var pickedMembers by rememberSaveable { mutableStateOf(initial?.members.orEmpty()) }
     var query by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
@@ -164,7 +169,7 @@ internal fun ChatGroupManager(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     ActionButton(primary = true, modifier = Modifier.weight(1f), onClick = {
                         if (picking) {
-                            members = HashMap(pickedMembers)
+                            members = pickedMembers
                             picking = false
                         } else {
                             val trimmed = name.trim()
@@ -219,7 +224,7 @@ internal fun ChatGroupManager(
                                 SmallTitle("包含的聊天")
                                 PreferenceSegment(first = true, last = members.isEmpty()) {
                                     ArrowPreference(title = "添加聊天", onClick = {
-                                        pickedMembers = HashMap(members); query = ""; picking = true
+                                        pickedMembers = members; query = ""; picking = true
                                     })
                                 }
                             }
@@ -246,14 +251,14 @@ internal fun ChatGroupManager(
                                 PreferenceSegment(first = index == 0, last = false) {
                                     if (group == null) BasicComponent(title = tab.title)
                                     else ArrowPreference(title = group.name, summary = "${group.members.size} 个聊天", onClick = {
-                                        editingId = group.id; name = group.name; members = HashMap(group.members); error = null
+                                        editingId = group.id; name = group.name; members = group.members; error = null
                                     })
                                 }
                             }
                             item(key = "create") {
                                 PreferenceSegment(first = tabs.isEmpty(), last = true) {
                                     BasicComponent(title = "新建文件夹", titleColor = BasicComponentDefaults.titleColor(MiuixTheme.colorScheme.primary), onClick = {
-                                        editingId = "custom:${UUID.randomUUID()}"; name = ""; members = hashMapOf(); error = null
+                                        editingId = "custom:${UUID.randomUUID()}"; name = ""; members = emptyMap(); error = null
                                     })
                                 }
                             }

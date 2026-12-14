@@ -94,7 +94,7 @@ internal object HookSteps {
     fun initStartup(
         app: Application,
         proc: ActionProcess,
-        missingDexKitKeys: Set<String>? = null
+        skippedActions: Set<Class<*>>
     ): ActionPlan {
         if (ProcUtil.isMain) {
             Log.i(
@@ -110,7 +110,7 @@ internal object HookSteps {
             )
         }
 
-        val plan = ActionRegistry.buildPlan(proc, missingDexKitKeys)
+        val plan = ActionRegistry.buildPlan(proc, skippedActions)
         ActionRegistry.runCritical(app, proc, plan)
         return plan
     }

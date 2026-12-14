@@ -1,6 +1,7 @@
 package com.owo233.tcqt.ui.settings
 
 import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.State
@@ -12,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.owo233.tcqt.core.action.ActionUiType
+import com.owo233.tcqt.core.config.ConfigBackupManager
 import com.owo233.tcqt.core.config.PngIconCodec
 import com.owo233.tcqt.core.config.TCQTSetting
 import com.owo233.tcqt.core.dexkit.DexKitCache
@@ -126,6 +128,11 @@ class SettingViewModel : ViewModel() {
         busy = { isImportingPngIcon = it },
         failure = { Log.w("Failed to import custom PNG icon", it); Toasts.error(it.message ?: "PNG 图片读取失败") },
     )
+
+    internal val transfer = SettingsTransfer(viewModelScope) { settings ->
+        pngImport.cancel()
+        editSession.reload(settings)
+    }
 
     // ───── Stats (computed dynamically using derivedStateOf) ─────
 
@@ -319,18 +326,17 @@ class SettingViewModel : ViewModel() {
 
     fun reloadPersistedSettings() {
         pngImport.cancel()
-        val values = definitions.mapValues { (key, setting) ->
-            when (setting.type) {
-                TCQTSetting.SettingType.BOOLEAN -> TCQTSetting.getValue<Boolean>(key) ?: false
-                TCQTSetting.SettingType.INT, TCQTSetting.SettingType.INT_MULTI -> TCQTSetting.getValue<Int>(key) ?: 0
-                TCQTSetting.SettingType.STRING -> TCQTSetting.getValue<String>(key).orEmpty()
-            }
-        }
-        editSession.reload(values)
+        editSession.reload(TCQTSetting.snapshot(definitions))
     }
 
-    fun recalculateStats() {
-        // No-op: stats are derived state
+    fun backup(context: Context, directory: Uri? = null, flags: Int = 0) {
+        val app = context.applicationContext
+        transfer.start { ConfigBackupManager.backup(app, directory, flags) }
+    }
+
+    fun restore(context: Context, uri: Uri) {
+        val app = context.applicationContext
+        transfer.start { ConfigBackupManager.restoreConfig(app, uri) }
     }
 
     // ───── Internal: category building ─────

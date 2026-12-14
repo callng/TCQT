@@ -1,13 +1,19 @@
 package com.owo233.tcqt.host.service
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import com.owo233.tcqt.core.config.SettingsStore
 import com.owo233.tcqt.core.env.HookEnv
+import com.owo233.tcqt.core.env.ProcUtil
+import com.owo233.tcqt.core.log.Log
+import com.owo233.tcqt.core.sync.ReceiverRegistry
 import com.owo233.tcqt.host.QQInterfaces
 import com.tencent.qqnt.kernel.nativeinterface.MsgConstant
 import com.tencent.qqnt.kernel.nativeinterface.MsgRecord
-import io.fastkv.FastKV
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import java.util.concurrent.CopyOnWriteArrayList
+import java.io.File
 
 internal object RecallManager {
 
@@ -19,19 +25,11 @@ internal object RecallManager {
         val msgSeq: Long
     )
 
-    private const val STORAGE_KEY = "messages"
-    private const val MAX_STORED_MESSAGES = 2048
-
-    private val json = Json { ignoreUnknownKeys = true }
-    private val listeners = CopyOnWriteArrayList<(MessageKey) -> Unit>()
-    private val recalledMessages = RecallEventHistory<MessageKey>(MAX_STORED_MESSAGES)
-    private var loaded = false
-
-    private val recalledMessagesKv: FastKV by lazy {
-        FastKV.Builder(
-            "${HookEnv.moduleDataPath}/global/anti_recall",
-            "RecalledMessages"
-        ).build()
+    private const val HISTORY_CHANGED = "com.owo233.tcqt.RECALL_HISTORY_CHANGED"
+    @Volatile private var onHistoryChanged: (() -> Unit)? = null
+    private val recalledMessages by lazy {
+        val directory = File(HookEnv.moduleDataPath, "global/anti_recall")
+        StoredRecallHistory(SettingsStore(directory, "RecalledMessages"))
     }
 
     /** Returns true only for the first observation, including across process restarts. */
@@ -46,9 +44,10 @@ internal object RecallManager {
             setOf(MessageKey(account, MsgConstant.KCHATTYPEGROUP, groupPeerId, msgSeq))
         )
 
-    fun allowGroupRecall(account: String, groupPeerId: String, msgSeq: Long) = synchronized(this) {
-        ensureLoaded()
-        if (recalledMessages.remove(MessageKey(account, MsgConstant.KCHATTYPEGROUP, groupPeerId, msgSeq))) persist()
+    fun allowGroupRecall(account: String, groupPeerId: String, msgSeq: Long) {
+        if (recalledMessages.remove(MessageKey(account, MsgConstant.KCHATTYPEGROUP, groupPeerId, msgSeq))) {
+            notifyHistoryChanged()
+        }
     }
 
     fun keysOf(msg: MsgRecord): Set<MessageKey> {
@@ -72,13 +71,25 @@ internal object RecallManager {
         }
     }
 
-    fun isMessageRecalled(keys: Set<MessageKey>): Boolean = synchronized(this) {
-        ensureLoaded()
+    fun isMessageRecalled(keys: Set<MessageKey>): Boolean =
         recalledMessages.containsAny(keys)
+
+    fun observeHistory(listener: () -> Unit) {
+        onHistoryChanged = listener
+        ReceiverRegistry.register(HookEnv.application, object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = listener()
+        }, IntentFilter(HISTORY_CHANGED))
     }
 
-    fun addListener(listener: (MessageKey) -> Unit) {
-        listeners.add(listener)
+    private fun notifyHistoryChanged() {
+        if (ProcUtil.isMSF && AntiRecallConfig.isTopTipEnabled()) {
+            // Only signal invalidation. The UI reads committed keys from the shared history.
+            val app = HookEnv.application
+            runCatching { app.sendBroadcast(Intent(HISTORY_CHANGED).setPackage(app.packageName)) }
+                .onFailure { Log.w("撤回历史更新通知发送失败", it) }
+        } else {
+            onHistoryChanged?.invoke()
+        }
     }
 
     internal fun mark(chatType: Int, peerId: String, msgSeq: Long): Boolean {
@@ -87,38 +98,9 @@ internal object RecallManager {
         val key = MessageKey(currentAccount(), chatType, peerId, msgSeq)
         if (key.account.isBlank()) return false
 
-        val added = synchronized(this) {
-            ensureLoaded()
-            if (!recalledMessages.add(key)) return@synchronized false
-
-            persist()
-            true
-        }
-
-        if (added) listeners.forEach { listener -> runCatching { listener(key) } }
+        val added = recalledMessages.add(key)
+        if (added) notifyHistoryChanged()
         return added
-    }
-
-    private fun ensureLoaded() {
-        if (loaded) return
-        loaded = true
-
-        val stored = recalledMessagesKv.getString(STORAGE_KEY, null).orEmpty()
-
-        if (stored.isNotBlank()) {
-            runCatching {
-                json.decodeFromString<List<MessageKey>>(stored)
-            }.getOrNull()
-                ?.takeLast(MAX_STORED_MESSAGES)
-                ?.let(recalledMessages::restore)
-        }
-    }
-
-    private fun persist() {
-        recalledMessagesKv.putString(
-            STORAGE_KEY,
-            json.encodeToString(recalledMessages.snapshot())
-        )
     }
 
     private fun currentAccount(): String = runCatching {

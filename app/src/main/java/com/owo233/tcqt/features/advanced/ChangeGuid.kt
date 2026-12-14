@@ -72,9 +72,9 @@ object ChangeGuid : Feature(
             activity.window.decorView.rootView.post {
                 findLoginButton(activity.window.decorView.rootView)?.apply {
                     setOnLongClickListener {
-                        ensureDefaultGuidInitialized()
-
-                        showGuidDialog(activity)
+                        runCatching { ensureDefaultGuidInitialized() }
+                            .onSuccess { showGuidDialog(activity) }
+                            .onFailure { toast(activity, "配置保存失败，请重试") }
                         true
                     }
                 }

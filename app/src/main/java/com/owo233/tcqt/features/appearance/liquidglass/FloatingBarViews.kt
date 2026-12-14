@@ -137,6 +137,7 @@ private enum class IconKind { MESSAGE, CHANNEL, CONTACT, ACTIVITY }
 
 /** Small vector-like icons matching QQ's four bottom destinations. */
 private class PreviewTabIconView(context: Context, private val kind: IconKind) : View(context) {
+    private val arrow = Path()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -161,8 +162,7 @@ private class PreviewTabIconView(context: Context, private val kind: IconKind) :
         paint.style = Paint.Style.STROKE
         when (kind) {
             IconKind.MESSAGE -> {
-                val bubble = android.graphics.RectF(cx - 9f * d, cy - 8f * d, cx + 9f * d, cy + 6f * d)
-                canvas.drawRoundRect(bubble, 7f * d, 7f * d, paint)
+                canvas.drawRoundRect(cx - 9f * d, cy - 8f * d, cx + 9f * d, cy + 6f * d, 7f * d, 7f * d, paint)
                 canvas.drawLine(cx - 4f * d, cy + 6f * d, cx - 7f * d, cy + 10f * d, paint)
             }
             IconKind.CHANNEL -> {
@@ -178,11 +178,10 @@ private class PreviewTabIconView(context: Context, private val kind: IconKind) :
             }
             IconKind.ACTIVITY -> {
                 canvas.drawArc(cx - 9f * d, cy - 9f * d, cx + 9f * d, cy + 9f * d, -55f, 285f, false, paint)
-                val arrow = Path().apply {
-                    moveTo(cx + 7f * d, cy - 9f * d)
-                    lineTo(cx + 10f * d, cy - 2f * d)
-                    lineTo(cx + 3f * d, cy - 2f * d)
-                }
+                arrow.rewind()
+                arrow.moveTo(cx + 7f * d, cy - 9f * d)
+                arrow.lineTo(cx + 10f * d, cy - 2f * d)
+                arrow.lineTo(cx + 3f * d, cy - 2f * d)
                 canvas.drawPath(arrow, paint)
                 paint.style = Paint.Style.FILL
                 canvas.drawCircle(cx + 5f * d, cy - 8f * d, 2f * d, paint)
@@ -626,6 +625,7 @@ private class PreviewPageView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val framePath = Path()
+    private val frame = android.graphics.RectF()
     private var dark = false
 
     fun setDark(value: Boolean) {
@@ -642,7 +642,7 @@ private class PreviewPageView(context: Context) : View(context) {
         val top = (14f * density)
         val bottom = h - (8f * density)
         val radius = min(32f * density, (bottom - top) * 0.5f)
-        val frame = android.graphics.RectF(side, top, w - side, bottom)
+        frame.set(side, top, w - side, bottom)
         framePath.reset()
         framePath.addRoundRect(frame, radius, radius, Path.Direction.CW)
         paint.color = if (dark) 0xFF242528.toInt() else 0xFFE9EBEF.toInt()
