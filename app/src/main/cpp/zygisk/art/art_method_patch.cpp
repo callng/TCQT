@@ -152,6 +152,8 @@ int art_hook_method(JNIEnv *env, uintptr_t target, uintptr_t backup, uintptr_t b
     }
     void *interpreter = state().symbols.quick_to_interpreter;
     if (!maps.executable(reinterpret_cast<uintptr_t>(interpreter))) return -13;
+    void *copy_from_sym = state().symbols.copy_from;
+    if (copy_from_sym == nullptr) return -15;
 
     // Reject targets whose entry point does not look like a code pointer.
     // With a wrong layout probe this would otherwise write the trampoline
@@ -230,26 +232,32 @@ int art_hook_method(JNIEnv *env, uintptr_t target, uintptr_t backup, uintptr_t b
     if (__atomic_load_n(target_af, __ATOMIC_RELAXED) != target_flags_new) fail("target flags");
 
     // ── Snapshot target into backup ─────────────────────────────────────────
-    memcpy(reinterpret_cast<void *>(backup), reinterpret_cast<const void *>(target),
-           method_size);
+    // Use ART's ArtMethod::CopyFrom instead of raw memcpy so Baker's read
+    // barrier runs on target->declaring_class_ when a Concurrent Copying GC is
+    // mid-marking. Copying a raw from-space compressed ref into the newly
+    // allocated (to-space) bridge class leaves backup->declaring_class_
+    // dangling once the GC reclaims from-space.
+    auto copy_from = reinterpret_cast<void (*)(void *, void *, uint32_t)>(copy_from_sym);
+    copy_from(reinterpret_cast<void *>(backup), reinterpret_cast<void *>(target),
+              static_cast<uint32_t>(sizeof(void *)));
 
-    // The copy must have landed in the backup slot: the backup's declaring
-    // class root now equals the target's. A wrong method_size / offset would
-    // leave it untouched (or overwrite a neighbour instead). Compare only the
-    // class root — at hook time the flags word already matches (the memcpy
-    // happens after the target's flags were tweaked), but keep the comparison
-    // root-only to be layout-correct.
+    // Verify the copy landed in the backup slot. During an active CC GC,
+    // CopyFrom's read barrier may evacuate target's declaring class to
+    // to-space, so backup's root can legitimately differ from target's raw
+    // from-space root while still replacing backup_orig's generated class.
     bool backup_copy_ok = false;
     if (af_off == 4) {
-        uint32_t t = 0, b = 0;
+        uint32_t t = 0, b = 0, orig_b = 0;
         memcpy(&t, reinterpret_cast<const void *>(target), sizeof(t));
         memcpy(&b, reinterpret_cast<const void *>(backup), sizeof(b));
-        backup_copy_ok = (t != 0 && t == b);
+        memcpy(&orig_b, backup_orig.data(), sizeof(orig_b));
+        backup_copy_ok = (b != 0 && (b == t || b != orig_b));
     } else {
-        uintptr_t t = 0, b = 0;
+        uintptr_t t = 0, b = 0, orig_b = 0;
         memcpy(&t, reinterpret_cast<const void *>(target), sizeof(t));
         memcpy(&b, reinterpret_cast<const void *>(backup), sizeof(b));
-        backup_copy_ok = (t != 0 && t == b);
+        memcpy(&orig_b, backup_orig.data(), sizeof(orig_b));
+        backup_copy_ok = (b != 0 && (b == t || b != orig_b));
     }
     if (!backup_copy_ok) fail("backup declaring-class copy");
 
@@ -348,24 +356,24 @@ int art_unhook_method(JNIEnv *env, uintptr_t target, uintptr_t backup) {
     __atomic_store_n(reinterpret_cast<uint32_t *>(target + af_off), record.original_access_flags,
                      __ATOMIC_RELAXED);
 
-    // Verify the restore actually landed in the target slot. Compare only the
-    // declaring-class root (4-byte compressed ref when flags sit at offset 4,
-    // 8-byte pointer otherwise): the flags word at offset 4..7 legitimately
-    // differs (target was restored to its original flags, the backup keeps the
-    // hook-time modified ones).
+    // Verify the restore landed in the target slot without requiring target
+    // and backup's raw declaring_class_ words to match bit-for-bit (during a
+    // concurrent GC one may already be forwarded to to-space).
+    const bool restored_ok =
+            __atomic_load_n(target_entry, __ATOMIC_RELAXED) == record.restore_entry_point &&
+            __atomic_load_n(reinterpret_cast<uint32_t *>(target + af_off), __ATOMIC_RELAXED) ==
+                    record.original_access_flags;
     bool cls_ok = false;
     if (af_off == 4) {
-        uint32_t t = 0, b = 0;
+        uint32_t t = 0;
         memcpy(&t, reinterpret_cast<const void *>(target), sizeof(t));
-        memcpy(&b, reinterpret_cast<const void *>(backup), sizeof(b));
-        cls_ok = (t != 0 && t == b);
+        cls_ok = (t != 0);
     } else {
-        uintptr_t t = 0, b = 0;
+        uintptr_t t = 0;
         memcpy(&t, reinterpret_cast<const void *>(target), sizeof(t));
-        memcpy(&b, reinterpret_cast<const void *>(backup), sizeof(b));
-        cls_ok = (t != 0 && t == b);
+        cls_ok = (t != 0);
     }
-    if (!cls_ok) {
+    if (!restored_ok || !cls_ok) {
         LOGE("art_unhook_method: restore verification failed for target=%#lx", target);
         return -5;
     }

@@ -61,6 +61,20 @@ public final class ArtRuntimeRegression {
         }
     }
 
+    private static Method gcStressBackup;
+    private static long gcStressId;
+
+    public static final class GcStressTarget {
+        public static int compute(int value) { return value + 7; }
+    }
+
+    public static final class GcStressBridge {
+        public static int backup(int value) { throw new AssertionError("unpatched backup"); }
+        public static int bridge(int value) {
+            return (Integer) invoke(gcStressBackup, gcStressId, GcStressTarget.class, null, new Object[]{value}) + 1;
+        }
+    }
+
     private static void check(boolean result, String message) {
         if (!result) throw new AssertionError(message);
     }
@@ -140,6 +154,38 @@ public final class ArtRuntimeRegression {
         check(unhook(target, intrinsicBackup) == 0, "unhook boot intrinsic");
         check((Integer) target.invoke(null, 13) == 3, "intrinsic restored");
         System.out.println("PASS: boot intrinsic, original DEX body and restoration");
+
+        // Stress Concurrent Copying GC while hooking, invoking backup (which
+        // resolves return/parameter types via backup->declaring_class_), and
+        // unhooking.
+        final java.util.concurrent.atomic.AtomicBoolean running =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+        Thread gcWorker = new Thread(() -> {
+            while (running.get()) {
+                byte[][] churn = new byte[64][];
+                for (int j = 0; j < churn.length; ++j) churn[j] = new byte[8192];
+                Runtime.getRuntime().gc();
+            }
+        }, "GcStressWorker");
+        gcWorker.start();
+        try {
+            Class.forName(GcStressBridge.class.getName());
+            Method gcTarget = GcStressTarget.class.getDeclaredMethod("compute", int.class);
+            gcStressBackup = GcStressBridge.class.getDeclaredMethod("backup", int.class);
+            gcStressId = methodId(gcStressBackup);
+            Method gcBridge = GcStressBridge.class.getDeclaredMethod("bridge", int.class);
+            for (int i = 0; i < 64; ++i) {
+                check(hook(gcTarget, gcStressBackup, gcBridge) == 0, "gc stress hook " + i);
+                Runtime.getRuntime().gc();
+                check(GcStressTarget.compute(i) == i + 8, "gc stress invoke " + i);
+                check(gcStressBackup.getReturnType() == int.class, "gc stress returnType " + i);
+                check(unhook(gcTarget, gcStressBackup) == 0, "gc stress unhook " + i);
+            }
+        } finally {
+            running.set(false);
+            gcWorker.join(5000);
+        }
+        System.out.println("PASS: concurrent copying GC stress during hook/backup/unhook");
         System.out.println("ART_RUNTIME_PASS " + args[1]);
     }
 }
