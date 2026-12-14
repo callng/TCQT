@@ -19,7 +19,6 @@ import com.owo233.tcqt.features.appearance.liquidglass.ClassicTabContentLayout.h
 import com.owo233.tcqt.features.appearance.liquidglass.ClassicTabContentLayout.isIconOnlyRow
 import java.lang.ref.WeakReference
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -44,8 +43,12 @@ internal object GlassBarInstaller {
     private const val REVEAL_TIMEOUT_MS = 8000L
 
 
-    /** KernelSU FloatingBottomBar geometry baseline. */
+    /** KernelSU FloatingBottomBar 几何与交互基线：64dp 胶囊高 + 4dp 同心内缩（56dp 液滴）。 */
     private const val BAR_HEIGHT_DP = 64f
+    private const val INSET_DP = 4f
+    private const val KSU_PILL_GROWTH_DP = 16f
+    private const val KSU_TAB_ZOOM = 0.2f
+    private const val KSU_RESTING_LIGHT_ALPHA = 0x1A
 
 
 
@@ -73,6 +76,7 @@ internal object GlassBarInstaller {
     private var dragDriver: DropletGestureDriver? = null
 
     private var lastIndex = -1
+    private var installedPosition: FloatingBottomBarPosition? = null
     private var structureSignature = 0
     private var structureRefreshPosted = false
 
@@ -81,6 +85,7 @@ internal object GlassBarInstaller {
 
     /** 安装时记录的内容高度，用于皮肤刷新后的高度复位。 */
     private var barHeight = 0
+    private var nativeBarHeight = 0
 
     /** 液滴在宿主容器内的基础纵坐标（不含底栏平移）。 */
     private var dropletBaseY = 0f
@@ -189,6 +194,7 @@ internal object GlassBarInstaller {
 
     private fun resetState(preserveNativeMotion: Boolean = false) {
         val oldHost = hostRef.get()
+        oldHost?.detachThemeProbe()
         hostRef = WeakReference(null)
         listeners.clear()
         val nativeHidden = preserveNativeMotion && tabViewRef.get()?.visibility != View.VISIBLE
@@ -211,7 +217,9 @@ internal object GlassBarInstaller {
         structureRefreshPosted = false
         tabRowEmptyFrames = 0
         barHeight = 0
+        nativeBarHeight = 0
         lastIndex = -1
+        installedPosition = null
         dropletBaseY = 0f
         dropletGeometryKey = 0
         dropletLogged = false
@@ -242,9 +250,10 @@ internal object GlassBarInstaller {
         // 导航栏内边距须在底栏尚处原位时读取：摘出后的视图不再上报任何内边距。
         val navigationReserve = tabView.paddingBottom
         val tabRow = QQTabLocator.findTabRow(tabView)
+        val nativeContentHeight = contentBarHeight(tabRow, tabView.height - navigationReserve)
         val resolvedHeight = max(
             (BAR_HEIGHT_DP * density).roundToInt(),
-            contentBarHeight(tabRow, tabView.height - navigationReserve),
+            nativeContentHeight,
         )
 
         val host = GlassBarHostLayout(context, backdrop, tabView)
@@ -262,7 +271,7 @@ internal object GlassBarInstaller {
             ViewGroup.LayoutParams.MATCH_PARENT,
             if (resolvedHeight > 0) resolvedHeight else ViewGroup.LayoutParams.WRAP_CONTENT,
         ).apply {
-            gravity = android.view.Gravity.TOP or android.view.Gravity.FILL_HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.FILL_HORIZONTAL
         }
 
         // 结构性迁移必须是原子事务：所有可能失败的准备已在上方完成，此处失败则按原索引放回。
@@ -302,6 +311,7 @@ internal object GlassBarInstaller {
         structureSignature = tabStructureSignature(tabRow)
         pagerRef = WeakReference(backdrop)
         barHeight = resolvedHeight
+        nativeBarHeight = nativeContentHeight
         lastIndex = -1
 
         QQTabLocator.tryHookPager(backdrop)
@@ -315,8 +325,11 @@ internal object GlassBarInstaller {
         }.onFailure { Log.e("清理原生底栏装饰失败", it) }
 
         // 宿主自身已按边到边布局，导航栏内边距无条件计入锚点。
-        val inset = rememberNavigationInset(parent)
-        hostParams.bottomMargin = floatingOffset(FloatingBottomBarConfigStore.read().position, inset, density) - shadowPad + inset
+        val inset = max(rememberNavigationInset(parent), navigationReserve)
+        navigationInset = inset
+        val config = FloatingBottomBarConfigStore.read()
+        installedPosition = config.position
+        hostParams.bottomMargin = floatingOffset(config.position, inset, density) - shadowPad + inset
         host.layoutParams = hostParams
         host.post { syncHostBottomInset(host, navigationInset) }
 
@@ -367,7 +380,13 @@ internal object GlassBarInstaller {
     /** 挂载玻璃渲染层与手势驱动。 */
     private fun attachRenderer(host: GlassBarHostLayout, backdrop: ViewGroup, density: Float) {
         runCatching {
-            val glass = GlassPillView(host.context, backdrop, density, host.isDarkTheme)
+            val glass = GlassPillView(
+                host.context,
+                backdrop,
+                density,
+                host.isDarkTheme,
+                ksuSpecular = true,
+            )
             host.addView(
                 glass, 0,
                 FrameLayout.LayoutParams(
@@ -376,7 +395,17 @@ internal object GlassBarInstaller {
             )
 
             // 液滴叠在真实 Tab 之上：其折射的放大副本应成为可见内容。
-            val droplet = GlassDropletView(host.context, backdrop, tabRowRef.get(), density, host.isDarkTheme)
+            val droplet = GlassDropletView(
+                host.context,
+                backdrop,
+                tabRowRef.get(),
+                density,
+                host.isDarkTheme,
+                tabZoom = KSU_TAB_ZOOM,
+                restingLightAlpha = KSU_RESTING_LIGHT_ALPHA,
+                depthEffect = true,
+                ksuSpecular = true,
+            )
             droplet.visibility = View.INVISIBLE
             host.addView(
                 droplet,
@@ -393,6 +422,10 @@ internal object GlassBarInstaller {
 
             glassRef = WeakReference(glass)
             dropletRef = WeakReference(droplet)
+            tabViewRef.get()?.let { tab ->
+                tab.outlineProvider = null
+                tab.translationZ = 1f
+            }
 
             host.setRendererCallback(object : GlassBarHostLayout.RendererCallback {
                 override fun onSize(width: Int, height: Int, cornerRadius: Float) = glass.invalidate()
@@ -401,11 +434,23 @@ internal object GlassBarInstaller {
                     glass.setTheme(theme)
                     droplet.setTheme(theme)
                 }
+
+                override fun onGravityAngle(angleRad: Float) {
+                    glass.setGravityAngle(angleRad)
+                    droplet.setGravityAngle(angleRad)
+                }
             })
 
             val tabRow = tabRowRef.get()
             if (tabRow != null) {
-                dragDriver = DropletGestureDriver(droplet, tabRow, density).apply {
+                dragDriver = DropletGestureDriver(
+                    droplet,
+                    tabRow,
+                    density,
+                    pillGrowthDp = KSU_PILL_GROWTH_DP,
+                    enableRubberBand = true,
+                    pressAnywhere = true,
+                ).apply {
                     setPill(glass)
                     setHost(host)
                 }.also { host.setDragHandler(it) }
@@ -440,13 +485,15 @@ internal object GlassBarInstaller {
             runCatching {
                 followBarOffset(host)
                 if (host.visibility != View.VISIBLE) return@preDraw true
-                if (restoreBarContentHeight(host)) return@preDraw true
+                syncPositionIfNeeded(host)
+                restoreBarContentHeight(host)
                 if (scheduleStructureRefreshIfNeeded(host)) return@preDraw true
                 // 逐帧保持诚实：宿主会在自己的布局回合里撤销一部分页面手术——滚动容器的
                 // 裁剪内边距、页面的延伸高度——且都不以布局变化的形式通知出来。
                 pageLayout.maintainScrollerPadding()
                 pageLayout.maintainPageExtent()
                 maintainDropletGeometry()
+                tabRowRef.get()?.let { TabContentAligner.alignRow(it, barHeight, nativeBarHeight) }
                 val tabRow = tabRowRef.get()
                 val selected = QQTabLocator.selectedIndex(tabRow)
                 if (selected >= 0 && selected != lastIndex) {
@@ -516,14 +563,13 @@ internal object GlassBarInstaller {
             // 药丸的内框：外侧全是本模块自绘的投影内边距，液滴既不能算进去，也不能越出去。
             val pillTop = host.paddingTop
             val pillBottom = host.height - host.paddingBottom
-            if (pillBottom <= pillTop || !ViewGeometry.positionIn(tab, host, tmpPos)) return
+            val pillH = pillBottom - pillTop
+            if (pillH <= 0 || !ViewGeometry.positionIn(tab, host, tmpPos)) return
 
             val density = host.resources.displayMetrics.density
-            val inset = (density * 4f).roundToInt()
+            val inset = (INSET_DP * density).roundToInt().coerceAtMost((pillH - 1) / 2)
             val w = tab.width
-            // Tab 列可能比药丸还高——QQ 按旧的贴底高度给 Tab 定尺寸、由底栏裁切——
-            // 因此液滴高度以药丸内高封顶，而不是跟着 Tab 探出药丸下缘。
-            val h = min(tab.height, pillBottom - pillTop) - inset * 2
+            val h = pillH - inset * 2
             if (w <= 0 || h <= 0) return
 
             val lp = droplet.layoutParams
@@ -532,11 +578,7 @@ internal object GlassBarInstaller {
                 lp.height = h
                 droplet.layoutParams = lp
             }
-            // 液滴由宿主按其内边距原点布局，故此处给出的平移量相对该原点。
-            var top = tmpPos[1] + inset
-            if (top + h > pillBottom) top = pillBottom - h
-            if (top < pillTop) top = pillTop
-            dropletBaseY = (top - pillTop).toFloat()
+            dropletBaseY = (pillH - h) * 0.5f
             droplet.translationY = dropletBaseY
             droplet.visibility = View.VISIBLE
             dropletGeometryKey = computeDropletGeometryKey(host, tab)
@@ -555,7 +597,9 @@ internal object GlassBarInstaller {
     private fun computeDropletGeometryKey(host: GlassBarHostLayout, tab: View): Int {
         var key = tab.width
         key = key * 131 + tab.height
+        key = key * 131 + tmpPos[0]
         key = key * 131 + tmpPos[1]
+        key = key * 131 + host.width
         key = key * 131 + host.height
         return key
     }
@@ -575,6 +619,7 @@ internal object GlassBarInstaller {
         if (!ViewGeometry.positionIn(tab, host, tmpPos)) return
         if (computeDropletGeometryKey(host, tab) == dropletGeometryKey) return
         syncDropletSize(lastIndex)
+        dragDriver?.animateToIndex(lastIndex, true)
     }
 
     /**
@@ -818,13 +863,30 @@ internal object GlassBarInstaller {
         return if (inset > 0) inset else navigationInset
     }
 
+    /** 导航栏内边距或位置配置变化后刷新药丸的底部锚点。 */
+    private fun syncPositionIfNeeded(host: GlassBarHostLayout) {
+        val anchor = tabViewRef.get() ?: host
+        val inset = rememberNavigationInset(anchor)
+        val position = FloatingBottomBarConfigStore.read().position
+        val lp = host.layoutParams as? FrameLayout.LayoutParams ?: return
+        val density = host.resources.displayMetrics.density
+        val desired = floatingOffset(position, inset, density) - host.shadowPad + max(0, inset)
+        if (lp.bottomMargin == desired && installedPosition == position) return
+        lp.bottomMargin = desired
+        host.layoutParams = lp
+        installedPosition = position
+        host.requestLayout()
+    }
+
     /** 导航栏内边距变化后刷新药丸的底部锚点。 */
     private fun syncHostBottomInset(host: GlassBarHostLayout, inset: Int) {
         val lp = host.layoutParams as? FrameLayout.LayoutParams ?: return
         val density = host.resources.displayMetrics.density
-        val desired = floatingOffset(FloatingBottomBarConfigStore.read().position, inset, density) - host.shadowPad + max(0, inset)
+        val position = FloatingBottomBarConfigStore.read().position
+        val desired = floatingOffset(position, inset, density) - host.shadowPad + max(0, inset)
         if (lp.bottomMargin == desired) return
         lp.bottomMargin = desired
+        installedPosition = position
         host.layoutParams = lp
         Log.i("药丸底部锚点已刷新: inset=$inset margin=$desired")
     }

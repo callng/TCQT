@@ -6,18 +6,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.animation.OvershootInterpolator
-import android.widget.FrameLayout
 import androidx.core.graphics.withTranslation
 import com.owo233.tcqt.core.env.HookEnv
 import com.owo233.tcqt.core.log.Log
-import kotlin.math.abs
-import kotlin.math.max
 
 /**
  * 浮动玻璃栏的宿主容器。
@@ -35,22 +30,16 @@ internal class GlassBarHostLayout(
     val sampleRoot: ViewGroup,
     /** 宿主原生底栏，保留引用以便持续读取其标签颜色探测主题。 */
     private val bar: ViewGroup?,
-) : FrameLayout(context) {
+) : FloatingBarTouchLayout(context) {
 
     /** 渲染层回调：尺寸与主题变化时通知玻璃面板与液滴同步。 */
     interface RendererCallback {
         fun onSize(width: Int, height: Int, cornerRadius: Float)
         fun onTheme(theme: BottomBarTheme)
-    }
-
-    /** 手势接管方：优先获得触摸事件，但只应认领横向拖拽。 */
-    interface DragHandler {
-        fun onIntercept(event: MotionEvent): Boolean
-        fun onTouch(event: MotionEvent): Boolean
+        fun onGravityAngle(angleRad: Float) {}
     }
 
     private val density = context.resources.displayMetrics.density
-    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     /** 已解析的深色主题状态。 */
     var isDarkTheme: Boolean
@@ -58,7 +47,6 @@ internal class GlassBarHostLayout(
     private var theme = bar?.let(BottomBarTheme::fromNative) ?: BottomBarTheme.default(HookEnv.isNightMode())
 
     private var renderer: RendererCallback? = null
-    private var dragHandler: DragHandler? = null
 
     // ---- 自绘投影 ----
 
@@ -77,12 +65,10 @@ internal class GlassBarHostLayout(
     /** 主题轮询计数：随绘制周期递增，周期性复核皮肤切换。 */
     private var themeProbeCount = 0
 
-    /** 手势保护状态。 */
-    private var gestureDownX = 0f
-    private var gestureDownY = 0f
-    private var ancestorsBlocked = false
-
     private var preDrawListener: ViewTreeObserver.OnPreDrawListener? = null
+    private val gravityTracker = GravityTiltTracker(context) { angle ->
+        renderer?.onGravityAngle(angle)
+    }
 
     init {
         isDarkTheme = theme.dark
@@ -95,10 +81,7 @@ internal class GlassBarHostLayout(
     fun setRendererCallback(callback: RendererCallback) {
         renderer = callback
         callback.onTheme(theme)
-    }
-
-    fun setDragHandler(handler: DragHandler) {
-        dragHandler = handler
+        callback.onGravityAngle(gravityTracker.currentAngle)
     }
 
     /**
@@ -174,53 +157,6 @@ internal class GlassBarHostLayout(
         }
     }
 
-    // ---- 手势分发 ----
-
-    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
-        protectGestureFromAncestors(event)
-        return dragHandler?.onIntercept(event) == true || super.onInterceptTouchEvent(event)
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        protectGestureFromAncestors(event)
-        return dragHandler?.onTouch(event) == true || super.onTouchEvent(event)
-    }
-
-    /**
-     * 阻止外层抽屉或页容器抢占始于玻璃栏的拖拽。
-     *
-     * 直接请求父级而非自身：在本容器上也设置该标志会让自身的
-     * `onInterceptTouchEvent` 收不到触发液滴拖拽的 MOVE 事件。
-     * 点击交由宿主 Tab 子项处理；明显的纵向手势在约 50px 行程之后放行。
-     */
-    private fun protectGestureFromAncestors(event: MotionEvent) {
-        val parent = parent ?: return
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                gestureDownX = event.x
-                gestureDownY = event.y
-                ancestorsBlocked = true
-                parent.requestDisallowInterceptTouchEvent(true)
-            }
-
-            MotionEvent.ACTION_MOVE -> if (ancestorsBlocked) {
-                val dx = event.x - gestureDownX
-                val dy = event.y - gestureDownY
-                val verticalRelease = max(touchSlop.toFloat(), 50f)
-                if (abs(dy) > verticalRelease && abs(dy) > abs(dx)) {
-                    ancestorsBlocked = false
-                    parent.requestDisallowInterceptTouchEvent(false)
-                }
-            }
-
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (ancestorsBlocked) {
-                ancestorsBlocked = false
-                parent.requestDisallowInterceptTouchEvent(false)
-            }
-        }
-    }
-
     // ---- 主题探测 ----
 
     /**
@@ -233,15 +169,26 @@ internal class GlassBarHostLayout(
             true
         }
         sampleRoot.viewTreeObserver.addOnPreDrawListener(preDrawListener)
+        if (isShown && windowVisibility == View.VISIBLE) gravityTracker.start()
         invalidate()
         playRevealAnimation()
     }
 
     fun detachThemeProbe() {
+        gravityTracker.stop()
         preDrawListener?.let { listener ->
             runCatching { sampleRoot.viewTreeObserver.removeOnPreDrawListener(listener) }
         }
         preDrawListener = null
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (isVisible && preDrawListener != null) {
+            gravityTracker.start()
+        } else {
+            gravityTracker.stop()
+        }
     }
 
     override fun onDetachedFromWindow() {

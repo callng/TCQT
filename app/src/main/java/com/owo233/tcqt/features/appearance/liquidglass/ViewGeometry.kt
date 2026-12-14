@@ -60,13 +60,36 @@ internal object ViewGeometry {
         var y = 0f
         var current: View? = view
         while (current != null && current !== ancestor) {
-            x += current.left
-            y += current.top
-            current = current.parent as? View
+            val parent = current.parent as? View
+            x += current.left - (parent?.scrollX ?: 0)
+            y += current.top - (parent?.scrollY ?: 0)
+            current = parent
         }
         if (current !== ancestor) return false
         out[0] = x.roundToInt()
         out[1] = y.roundToInt()
+        return true
+    }
+
+    /**
+     * 视图左上角在 [ancestor] 自身坐标系中的视觉偏移（累加纯布局偏移与中间层平移）。
+     *
+     * @return [view] 不是 [ancestor] 的后代时返回 false。
+     */
+    fun visualOffsetIn(view: View?, ancestor: View?, out: FloatArray): Boolean {
+        if (view == null || ancestor == null) return false
+        var x = 0f
+        var y = 0f
+        var current: View? = view
+        while (current != null && current !== ancestor) {
+            val parent = current.parent as? View
+            x += current.left + current.translationX - (parent?.scrollX ?: 0)
+            y += current.top + current.translationY - (parent?.scrollY ?: 0)
+            current = parent
+        }
+        if (current !== ancestor) return false
+        out[0] = x
+        out[1] = y
         return true
     }
 

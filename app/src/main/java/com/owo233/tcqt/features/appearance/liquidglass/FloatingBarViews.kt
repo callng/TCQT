@@ -196,20 +196,15 @@ private class PreviewTabIconView(context: Context, private val kind: IconKind) :
  */
 internal class FloatingBarHostLayout(
     context: Context,
-) : FrameLayout(context), GlassBarHostLayout.DragHandler {
+) : FloatingBarTouchLayout(context) {
 
     private val density = resources.displayMetrics.density
-    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shadowPath = Path()
     private var shadowClipWidth = -1
     private var shadowClipHeight = -1
     private var shadowOffsetY = 0f
     private var shadowAlpha = 255
-    private var dragHandler: GlassBarHostLayout.DragHandler? = null
-    private var downX = 0f
-    private var downY = 0f
-    private var ancestorsBlocked = false
     private var baseShadowPadding = (14f * density).roundToInt()
 
     var isDarkTheme: Boolean =
@@ -245,14 +240,6 @@ internal class FloatingBarHostLayout(
         shadowAlpha = newAlpha
         invalidate()
     }
-
-    fun setDragHandler(handler: GlassBarHostLayout.DragHandler?) {
-        dragHandler = handler
-    }
-
-    override fun onIntercept(event: MotionEvent): Boolean = dragHandler?.onIntercept(event) == true
-
-    override fun onTouch(event: MotionEvent): Boolean = dragHandler?.onTouch(event) == true
 
     fun setGeometryScale(scale: Float) {
         val safeScale = scale.coerceIn(0.8f, 1.2f)
@@ -294,40 +281,6 @@ internal class FloatingBarHostLayout(
             drawRoundRect(left, top, right, bottom, radius, radius, shadowPaint)
         }
     }
-
-    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
-        protectAncestors(event)
-        return onIntercept(event) || super.onInterceptTouchEvent(event)
-    }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        protectAncestors(event)
-        return onTouch(event) || super.onTouchEvent(event)
-    }
-
-    private fun protectAncestors(event: MotionEvent) {
-        val parent = parent ?: return
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                downX = event.x
-                downY = event.y
-                ancestorsBlocked = true
-                parent.requestDisallowInterceptTouchEvent(true)
-            }
-            MotionEvent.ACTION_MOVE -> if (ancestorsBlocked) {
-                val dx = event.x - downX
-                val dy = event.y - downY
-                if (kotlin.math.abs(dy) > max(touchSlop.toFloat(), 50f) && kotlin.math.abs(dy) > kotlin.math.abs(dx)) {
-                    ancestorsBlocked = false
-                    parent.requestDisallowInterceptTouchEvent(false)
-                }
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (ancestorsBlocked) {
-                ancestorsBlocked = false
-                parent.requestDisallowInterceptTouchEvent(false)
-            }
-        }
-    }
 }
 
 /** Preview that exercises the same surface and liquid-glass renderers as NewView. */
@@ -356,6 +309,7 @@ internal class FloatingBottomBarPreviewView(context: Context) : FrameLayout(cont
     private var blurPercent = 100
     private var position = FloatingBottomBarPosition.MODERATE
     private var selected = 1
+    private var selectedOnDown = selected
     private var downX = 0f
     private var dragging = false
     private var barLeft = 0
@@ -364,7 +318,6 @@ internal class FloatingBottomBarPreviewView(context: Context) : FrameLayout(cont
     private var barHeight = 0
     private var activeIndicator: View = normalIndicator
     private var liquidDriver: DropletGestureDriver? = null
-    private var liquidDragging = false
     private var geometry = FloatingBarGeometry.fromBase(
         baseBarHeight = baseBarHeight,
         baseTabWidth = baseTabWidth,
@@ -457,7 +410,6 @@ internal class FloatingBottomBarPreviewView(context: Context) : FrameLayout(cont
             liquidDriver?.animateToIndex(selected, true)
         } else {
             row.bringToFront()
-            liquidDragging = false
             liquidDriver?.animateToIndex(selected, true)
         }
     }
@@ -534,7 +486,8 @@ internal class FloatingBottomBarPreviewView(context: Context) : FrameLayout(cont
         }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (event.y < barTop || event.y > barTop + barHeight) return false
+                if (!FloatingBarGeometry.containsPill(event.x - barLeft, event.y - barTop, barWidth, barHeight)) return false
+                selectedOnDown = selected
                 downX = event.x
                 dragging = false
                 activeIndicator.animate().scaleX(1.08f).scaleY(1.08f).setDuration(120L).start()
@@ -546,7 +499,11 @@ internal class FloatingBottomBarPreviewView(context: Context) : FrameLayout(cont
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (!dragging) selectAt(event.x)
+                if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    select(selectedOnDown)
+                } else if (!dragging) {
+                    selectAt(event.x)
+                }
                 activeIndicator.animate().scaleX(1f).scaleY(1f).setDuration(180L).start()
                 dragging = false
                 return true
@@ -567,25 +524,13 @@ internal class FloatingBottomBarPreviewView(context: Context) : FrameLayout(cont
 
     private fun handleLiquidTouchLocal(driver: DropletGestureDriver, event: MotionEvent): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                if (event.y < 0f || event.y > barHeight) return false
-                liquidDragging = false
-                driver.onIntercept(event)
-                return true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (driver.onIntercept(event)) liquidDragging = true
-                if (liquidDragging) driver.onTouch(event)
-                return true
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val wasDragging = liquidDragging
-                driver.onIntercept(event)
-                if (wasDragging) driver.onTouch(event)
+            MotionEvent.ACTION_DOWN -> return driver.onDown(event)
+            MotionEvent.ACTION_MOVE -> driver.onMove(event)
+            MotionEvent.ACTION_UP -> {
+                driver.onEnd(cancelled = false)
                 selectAt(event.x + barLeft)
-                liquidDragging = false
-                return true
             }
+            MotionEvent.ACTION_CANCEL -> driver.onEnd(cancelled = true)
         }
         return true
     }
@@ -593,9 +538,13 @@ internal class FloatingBottomBarPreviewView(context: Context) : FrameLayout(cont
     private fun selectAt(x: Float) {
         val tabWidth = activeIndicator.measuredWidth
         if (tabWidth <= 0) return
+        select(((x - barLeft - (4f * density * scale)) / tabWidth).toInt().coerceIn(0, labels.lastIndex))
+    }
+
+    private fun select(index: Int) {
+        if (selected == index) return
         val previous = selected
-        selected = ((x - barLeft - (4f * density * scale)) / tabWidth).toInt().coerceIn(0, labels.lastIndex)
-        if (selected == previous) return
+        selected = index
         labels.indices.forEach { index ->
             (row.getChildAt(index) as? FloatingBarPreviewItem)?.update(
                 scale, dark, index == selected, mode == FloatingBottomBarMode.LIQUID_GLASS,
@@ -606,6 +555,7 @@ internal class FloatingBottomBarPreviewView(context: Context) : FrameLayout(cont
             invalidate()
             return
         }
+        val tabWidth = activeIndicator.measuredWidth
         val oldLeft = geometry.horizontalPadding + previous * tabWidth
         val newLeft = geometry.horizontalPadding + selected * tabWidth
         activeIndicator.animate().cancel()

@@ -7,8 +7,6 @@ import android.widget.TextView
 import androidx.core.view.children
 import androidx.core.view.isEmpty
 import androidx.core.view.isGone
-import com.owo233.tcqt.R
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -18,7 +16,6 @@ internal object ClassicTabContentLayout {
     private const val TAB_MIN_WIDTH_DP = 76f
     private const val SCREEN_MARGIN_DP = 28f
     private const val ICON_ONLY_BASIS_DP = 24f
-    private val ICON_TRANSLATION_TAG = R.id.tcqt_tag_icon_translation
     // ---- 尺寸与几何 ----
 
     /**
@@ -30,7 +27,6 @@ internal object ClassicTabContentLayout {
     fun hugContentWidth(tabRow: ViewGroup?, density: Float): Int? {
         if (tabRow == null || tabRow.isEmpty()) return null
         val iconOnly = isIconOnlyRow(tabRow)
-        alignIconOnlyRow(tabRow, iconOnly, density)
 
         var count = 0
         var measured = 0
@@ -130,31 +126,15 @@ internal object ClassicTabContentLayout {
         return reserve
     }
 
-    // ---- 纯图标布局 ----
+    // ---- 标题判定 ----
 
     /** 查找 Tab 的真实标题文字，排除未读角标。 */
-    fun findTabTitle(view: View): TextView? {
-        if (view is TextView) {
-            val name = view.javaClass.name
-            val nonEmpty = !view.text?.toString()?.trim().isNullOrEmpty()
-            val isBadge = name.contains("Badge") || name.contains("RedTouch")
-            val tagged = view.tag is CharSequence
-            if (nonEmpty && !isBadge && (tagged || name.contains("BlendTextView") || view.background == null)) {
-                return view
-            }
-        }
-        if (view is ViewGroup) {
-            for (child in view.children) findTabTitle(child)?.let { return it }
-        }
-        return null
-    }
+    fun findTabTitle(view: View): TextView? = TabContentAligner.findTitleCandidate(view)
 
     /** 标题是否仍占据实际布局槽位（被外置开关置零尺寸视为已隐藏）。 */
     fun hasUsableTabTitle(tab: View): Boolean {
-        val title = findTabTitle(tab) ?: return false
-        if (title.visibility != View.VISIBLE) return false
-        val lp = title.layoutParams ?: return true
-        return lp.width != 0 && lp.height != 0
+        val title = TabContentAligner.findTitleCandidate(tab) ?: return false
+        return TabContentAligner.isUsableTitle(title, requireMeasuredHeight = false)
     }
 
     /** 图标俱在而所有 Tab 均无可用标题时，视为纯图标布局。 */
@@ -163,58 +143,11 @@ internal object ClassicTabContentLayout {
         var icons = 0
         var titles = 0
         for (tab in tabRow.children) {
-            if (tab.isGone || findTabIcon(tab) == null) continue
+            if (tab.isGone || TabContentAligner.findTabIcon(tab) == null) continue
             icons++
             if (hasUsableTabTitle(tab)) titles++
         }
         return icons > 0 && titles == 0
-    }
-
-    fun findTabIcon(view: View): View? {
-        if (QQTabLocator.isTabIcon(view)) return view
-        if (view is ViewGroup) {
-            for (child in view.children) findTabIcon(child)?.let { return it }
-        }
-        return null
-    }
-
-    /** 记录/恢复视图的原始纵偏移，实现可逆的居中补偿。 */
-    fun setIconOnlyTranslation(view: View, iconOnly: Boolean, offset: Float) {
-        val saved = view.getTag(ICON_TRANSLATION_TAG)
-        if (iconOnly) {
-            val base =
-                saved as? Float ?: view.translationY.also { view.setTag(ICON_TRANSLATION_TAG, it) }
-            val desired = base + offset
-            if (abs(view.translationY - desired) > 0.5f) view.translationY = desired
-        } else if (saved is Float) {
-            view.translationY = saved
-            view.setTag(ICON_TRANSLATION_TAG, null)
-        }
-    }
-
-    /**
-     * 标题被隐藏后，把图标与角标一并下移到腾出的标题槽位。
-     *
-     * 仅移动图标与角标本体：若整块容器也随之下移，偏移会被应用两次，
-     * 造成各 Tab 高低不齐。
-     */
-    fun alignIconOnlyContent(view: View, iconOnly: Boolean, offset: Float) {
-        val name = view.javaClass.name
-        if (QQTabLocator.isTabIcon(view) || name.contains("Badge")) {
-            setIconOnlyTranslation(view, iconOnly, offset)
-        }
-        if (view is ViewGroup) {
-            for (child in view.children) alignIconOnlyContent(child, iconOnly, offset)
-        }
-    }
-
-    fun alignIconOnlyRow(tabRow: ViewGroup, iconOnly: Boolean, density: Float) {
-        // 29dp 图标在 5dp 顶边距的 54dp Tab 内，图标中心到 Tab 中心的
-        // 精确纵向偏移为 7.5dp。
-        val offset = density * 7.5f
-        for (tab in tabRow.children) {
-            if (tab.visibility != View.GONE) alignIconOnlyContent(tab, iconOnly, offset)
-        }
     }
 
 }

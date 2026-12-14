@@ -66,6 +66,8 @@ internal class TabViewSnapshot(tab: ViewGroup, originalAlpha: Float = tab.alpha)
         private val padding = intArrayOf(target.paddingLeft, target.paddingTop, target.paddingRight, target.paddingBottom)
         private val background: Drawable? = target.background
         private val translation = target.translationY
+        private val translationZ = target.translationZ
+        private val outlineProvider = target.outlineProvider
         private val gravity = (target as? LinearLayout)?.gravity
         private val clipChildren = (target as? ViewGroup)?.clipChildren
         private val clipPadding = (target as? ViewGroup)?.clipToPadding
@@ -85,6 +87,8 @@ internal class TabViewSnapshot(tab: ViewGroup, originalAlpha: Float = tab.alpha)
             target.background = background
             target.alpha = alpha
             target.translationY = translation
+            target.translationZ = translationZ
+            target.outlineProvider = outlineProvider
             target.setTag(R.id.tcqt_tag_content_translation, null)
             target.setTag(R.id.tcqt_tag_icon_translation, null)
             if (target is LinearLayout && gravity != null) target.gravity = gravity
