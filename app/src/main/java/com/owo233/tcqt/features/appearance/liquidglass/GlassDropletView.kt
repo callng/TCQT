@@ -3,6 +3,7 @@ package com.owo233.tcqt.features.appearance.liquidglass
 import androidx.annotation.RequiresApi
 import android.os.Build
 import android.content.Context
+import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -51,6 +52,10 @@ internal class GlassDropletView(
     tabRow: ViewGroup?,
     private val density: Float,
     dark: Boolean,
+    private val tabZoom: Float = TAB_ZOOM,
+    private val restingLightAlpha: Int = 0x0D,
+    private val depthEffect: Boolean = false,
+    private val ksuSpecular: Boolean = false,
 ) : View(context) {
 
     private val backdropRef = WeakReference(backdrop)
@@ -68,6 +73,9 @@ internal class GlassDropletView(
 
     private var lensShader: RuntimeShader? = null
     private var innerShadowShader: RuntimeShader? = null
+    private var edgeStrokeShader: RuntimeShader? = null
+    private val edgeStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var gravityAngle = GravityTiltTracker.DEFAULT_ANGLE
 
     private val washPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pressTintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -84,6 +92,8 @@ internal class GlassDropletView(
     private val tmpLoc = IntArray(2)
     private val selfLoc = IntArray(2)
     private val srcLoc = IntArray(2)
+    private val selfPos = FloatArray(2)
+    private val srcPos = FloatArray(2)
     private val visibleRect = Rect()
 
     /** 角标边界池：拖拽期间逐帧执行，避免分配。 */
@@ -105,6 +115,12 @@ internal class GlassDropletView(
         runCatching {
             lensShader = RuntimeShader(GlassShaderLibrary.DROPLET_LENS)
             innerShadowShader = RuntimeShader(GlassShaderLibrary.INNER_SHADOW)
+            if (ksuSpecular) {
+                edgeStrokeShader = RuntimeShader(GlassShaderLibrary.EDGE_STROKE_DUAL).also {
+                    edgeStrokePaint.shader = it
+                    edgeStrokePaint.blendMode = BlendMode.PLUS
+                }
+            }
         }.onFailure {
             supported = false
             Log.e("液滴着色器构建失败，降级为纯着色", it)
@@ -114,6 +130,8 @@ internal class GlassDropletView(
         highlightPaint.strokeWidth = density
         highlightPaint.color = 0x1FFFFFFF
         innerShadowPaint.style = Paint.Style.FILL
+        outlineProvider = null
+        translationZ = RESTING_Z
         setTheme(dark)
         setWillNotDraw(false)
     }
@@ -166,8 +184,16 @@ internal class GlassDropletView(
         }
     }
 
+    fun setGravityAngle(angleRad: Float) {
+        if (gravityAngle == angleRad) return
+        gravityAngle = angleRad
+        if (ksuSpecular && progress > 0f) invalidate()
+    }
+
     /** 按压进度更新；translationX 由渲染线程移动视图本身，不触发重绘。 */
     fun setProgress(value: Float) {
+        val targetZ = if (supported && value > 0.01f) ACTIVE_Z else RESTING_Z
+        if (translationZ != targetZ) translationZ = targetZ
         if (progress == value) return
         progress = value
         invalidate()
@@ -196,8 +222,6 @@ internal class GlassDropletView(
         val radius = h * 0.5f
         val p = progress
 
-        // 透镜生效时，表面着色已包含在其背景合成之中（位于清晰 Tab 副本之下）；
-        // 降级路径按同样顺序在表面着色后重绘当前 Tab，保持层级一致。
         val drewLens = if (supported && p > 0.01f && canvas.isHardwareAccelerated) {
             runCatching { drawLens(canvas, w, h, radius, p) }
                 .onFailure {
@@ -207,17 +231,35 @@ internal class GlassDropletView(
                 .getOrDefault(false)
         } else false
 
+        val targetZ = if (drewLens) ACTIVE_Z else RESTING_Z
+        if (translationZ != targetZ) translationZ = targetZ
+
         if (!drewLens) {
+            // 静置时液滴通过 translationZ 位于原生 Tab 之下，直接绘制纯表面着色即可，
+            // 无需重绘选中 Tab 副本，从根本上避免双图标或缓存滞后。
             drawSurfaceTints(canvas, 0f, 0f, w.toFloat(), h.toFloat(), radius, p)
-            drawRestingTab(canvas)
         }
         if (p > 0f) {
-            highlightPaint.alpha = (0x1F * p).roundToInt()
-            val half = highlightPaint.strokeWidth * 0.5f
-            canvas.drawRoundRect(
-                half, half, w - half, h - half,
-                radius - half, radius - half, highlightPaint,
-            )
+            val edgeShader = edgeStrokeShader
+            if (ksuSpecular && edgeShader != null && canvas.isHardwareAccelerated) {
+                GlassShaderLibrary.configureKsuEdgeStroke(
+                    shader = edgeShader,
+                    w = w.toFloat(),
+                    h = h.toFloat(),
+                    density = density,
+                    alpha = p,
+                    gravityAngleRad = gravityAngle,
+                    extraDegrees = 90f,
+                )
+                canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), edgeStrokePaint)
+            } else {
+                highlightPaint.alpha = (0x1F * p).roundToInt()
+                val half = highlightPaint.strokeWidth * 0.5f
+                canvas.drawRoundRect(
+                    half, half, w - half, h - half,
+                    radius - half, radius - half, highlightPaint,
+                )
+            }
 
             val inner = 8f * density * p
             val innerShader = innerShadowShader
@@ -235,7 +277,7 @@ internal class GlassDropletView(
 
     /** 静置底色与按压加深，绘制在 Tab 内容之下。 */
     private fun drawSurfaceTints(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, radius: Float, p: Float) {
-        val restingAlpha = if (dark) 0x1A else 0x0D
+        val restingAlpha = if (dark) 0x1A else restingLightAlpha
         val washAlpha = (restingAlpha * (1f - p)).roundToInt()
         if (washAlpha > 0) {
             washPaint.alpha = washAlpha
@@ -245,22 +287,6 @@ internal class GlassDropletView(
         if (pressAlpha > 0) {
             pressTintPaint.alpha = pressAlpha
             canvas.drawRoundRect(left, top, right, bottom, radius, radius, pressTintPaint)
-        }
-    }
-
-    /** 在静置胶囊之上重绘选中的 Tab；液滴只改变背景，不吞掉宿主的选中图标与文字颜色。 */
-    private fun drawRestingTab(canvas: Canvas) {
-        val tabRow = tabRowRef.get() ?: return
-        val index = QQTabLocator.selectedIndex(tabRow)
-        val tab = QQTabLocator.tabAt(tabRow, index) ?: return
-        if (tab.visibility != VISIBLE) return
-        ViewGeometry.unscaledScreenPos(this, selfLoc)
-        ViewGeometry.unscaledScreenPos(tab, srcLoc)
-        canvas.withTranslation(
-            (srcLoc[0] - selfLoc[0]).toFloat(),
-            (srcLoc[1] - selfLoc[1]).toFloat()
-        ) {
-            tab.draw(canvas)
         }
     }
 
@@ -361,24 +387,29 @@ internal class GlassDropletView(
         if (tabRow != null) {
             // 放大的 Tab 副本：每个 Tab 各自以自身中心缩放，
             // 整行围绕单点缩放会把远端 Tab 推离原位、近端过度放大。
-            val scale = 1f + TAB_ZOOM * p
+            val scale = 1f + tabZoom * p
             val accent = accentColour(tabRow)
             val tabSave = canvas.save()
             if (abs(viewScale - 1f) > 0.001f) {
                 canvas.scale(1f / viewScale, 1f / viewScale, nodeWidth * 0.5f, nodeHeight * 0.5f)
             }
-            canvas.translate(
-                pad - (selfLoc[0] - srcLoc[0]).toFloat(),
-                pad - (selfLoc[1] - srcLoc[1]).toFloat(),
-            )
-            for (tab in tabRow.children) {
-                if (tab.visibility != VISIBLE) continue
-                canvas.withScale(
-                    scale, scale,
-                    tab.left + tab.width * 0.5f, tab.top + tab.height * 0.5f,
-                ) {
-                    canvas.translate(tab.left.toFloat(), tab.top.toFloat())
-                    drawTintedTab(canvas, tab, accent)
+            val dropletHost = parent as? ViewGroup
+            if (dropletHost != null && ViewGeometry.visualOffsetIn(tabRow, dropletHost, srcPos) &&
+                ViewGeometry.visualOffsetIn(this, dropletHost, selfPos)
+            ) {
+                canvas.translate(
+                    pad + srcPos[0] - selfPos[0],
+                    pad + srcPos[1] - selfPos[1],
+                )
+                for (tab in tabRow.children) {
+                    if (tab.visibility != VISIBLE) continue
+                    canvas.withScale(
+                        scale, scale,
+                        tab.left + tab.width * 0.5f, tab.top + tab.height * 0.5f,
+                    ) {
+                        canvas.translate(tab.left.toFloat(), tab.top.toFloat())
+                        drawTintedTab(canvas, tab, accent)
+                    }
                 }
             }
             canvas.restoreToCount(tabSave)
@@ -451,7 +482,7 @@ internal class GlassDropletView(
     private fun firstLabelColour(view: View, depth: Int): Int {
         if (depth > 4 || view.visibility != VISIBLE) return 0
         if (view is TextView) {
-            return if (NewViewTabContentLayout.isTitleCandidate(view)) {
+            return if (TabContentAligner.isTitleCandidate(view)) {
                 view.currentTextColor or 0xFF000000.toInt()
             } else 0
         }
@@ -544,7 +575,7 @@ internal class GlassDropletView(
         var band = REFRACTION_DP * density
         val half = contentHalfHeight(tabRowRef.get())
         if (half > 0f) {
-            val contentSafe = max(0f, h * 0.5f - half * (1f + TAB_ZOOM * p) / viewScale)
+            val contentSafe = max(0f, h * 0.5f - half * (1f + tabZoom * p) / viewScale)
             val preferred = min(band, h * REFRACTION_FRACTION)
             band = min(band, max(contentSafe, preferred))
         } else {
@@ -556,8 +587,7 @@ internal class GlassDropletView(
         lens.setFloatUniform("cornerRadii", radius, radius, radius, radius)
         lens.setFloatUniform("refractionHeight", band * p)
         lens.setFloatUniform("refractionAmount", -band * (AMOUNT_DP / REFRACTION_DP) * p)
-        // 深度效果会在如此扁平的液滴中央产生可见环状伪影，故关闭。
-        lens.setFloatUniform("depthEffect", 0f)
+        lens.setFloatUniform("depthEffect", if (depthEffect) 1f else 0f)
         lens.setFloatUniform("chromaticAberration", ABERRATION)
         node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(lens, "content"))
 
@@ -587,5 +617,9 @@ internal class GlassDropletView(
 
         /** Tab 副本的放大幅度。 */
         const val TAB_ZOOM = 0.1f
+
+        /** Z 轴分层：静置时低于原生 Tab（1f），按住/拖拽透镜时浮于其上。 */
+        const val RESTING_Z = 0.5f
+        const val ACTIVE_Z = 2f
     }
 }

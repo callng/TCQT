@@ -33,7 +33,7 @@ internal data class BottomBarTheme(val dark: Boolean, val surface: Int, val fore
             val row = bar?.let(QQTabLocator::findTabRow) ?: return null
             // Read one title per unselected tab; badges and selected accent colors do not vote.
             return row.children.filter { it.isVisible && !it.isSelected }
-                .mapNotNull { NewViewTabContentLayout.findTitleCandidate(it) as? TextView }
+                .mapNotNull { TabContentAligner.findTitleCandidate(it) }
                 .filter { it.isVisible }
                 .map { it.currentTextColor }
                 .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key

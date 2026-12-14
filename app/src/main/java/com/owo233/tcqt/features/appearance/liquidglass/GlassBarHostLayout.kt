@@ -41,6 +41,7 @@ internal class GlassBarHostLayout(
     interface RendererCallback {
         fun onSize(width: Int, height: Int, cornerRadius: Float)
         fun onTheme(theme: BottomBarTheme)
+        fun onGravityAngle(angleRad: Float) {}
     }
 
     /** 手势接管方：优先获得触摸事件，但只应认领横向拖拽。 */
@@ -83,6 +84,9 @@ internal class GlassBarHostLayout(
     private var ancestorsBlocked = false
 
     private var preDrawListener: ViewTreeObserver.OnPreDrawListener? = null
+    private val gravityTracker = GravityTiltTracker(context) { angle ->
+        renderer?.onGravityAngle(angle)
+    }
 
     init {
         isDarkTheme = theme.dark
@@ -95,6 +99,7 @@ internal class GlassBarHostLayout(
     fun setRendererCallback(callback: RendererCallback) {
         renderer = callback
         callback.onTheme(theme)
+        callback.onGravityAngle(gravityTracker.currentAngle)
     }
 
     fun setDragHandler(handler: DragHandler) {
@@ -233,15 +238,26 @@ internal class GlassBarHostLayout(
             true
         }
         sampleRoot.viewTreeObserver.addOnPreDrawListener(preDrawListener)
+        if (windowVisibility == View.VISIBLE) gravityTracker.start()
         invalidate()
         playRevealAnimation()
     }
 
     fun detachThemeProbe() {
+        gravityTracker.stop()
         preDrawListener?.let { listener ->
             runCatching { sampleRoot.viewTreeObserver.removeOnPreDrawListener(listener) }
         }
         preDrawListener = null
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == View.VISIBLE && isAttachedToWindow && preDrawListener != null) {
+            gravityTracker.start()
+        } else {
+            gravityTracker.stop()
+        }
     }
 
     override fun onDetachedFromWindow() {
