@@ -14,6 +14,15 @@ internal data class FloatingBarGeometry(
     val scale: Float,
 ) {
     companion object {
+        /** 坐标相对随底栏平移的胶囊表面，排除投影和两端透明的圆角。 */
+        fun containsPill(x: Float, y: Float, width: Int, height: Int): Boolean {
+            if (x < 0f || y < 0f || x >= width || y >= height) return false
+            val radius = min(width, height) * 0.5f
+            val dx = x - x.coerceIn(radius, width - radius)
+            val dy = y - y.coerceIn(radius, height - radius)
+            return dx * dx + dy * dy <= radius * radius
+        }
+
         fun fromBase(
             baseBarHeight: Int,
             baseTabWidth: Int,

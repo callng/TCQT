@@ -240,9 +240,7 @@ internal object TabContentAligner {
      * 对齐 Tab 行内所有可见 Tab 的图标、标题与角标。
      */
     fun alignRow(tabRow: ViewGroup, targetHeight: Int, nativeHeight: Int = 0) {
-        if (tabRow is LinearLayout && tabRow.gravity != Gravity.CENTER_VERTICAL) {
-            tabRow.gravity = Gravity.CENTER_VERTICAL
-        }
+        if (tabRow is LinearLayout) tabRow.setVerticalGravity(Gravity.CENTER_VERTICAL)
         var rowGlyphTop = 0
         var rowGlyphBottom = 0
         var rowIconClass: Class<*>? = null
