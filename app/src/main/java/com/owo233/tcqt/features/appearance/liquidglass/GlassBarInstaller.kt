@@ -14,7 +14,6 @@ import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import com.owo233.tcqt.core.log.Log
 import com.owo233.tcqt.features.appearance.liquidglass.ClassicTabContentLayout.contentBarHeight
-import com.owo233.tcqt.features.appearance.liquidglass.ClassicTabContentLayout.dropNavigationReserve
 import com.owo233.tcqt.features.appearance.liquidglass.ClassicTabContentLayout.hugContentWidth
 import com.owo233.tcqt.features.appearance.liquidglass.ClassicTabContentLayout.isIconOnlyRow
 import java.lang.ref.WeakReference
@@ -278,7 +277,7 @@ internal object GlassBarInstaller {
         }
 
         runCatching {
-            dropNavigationReserve(tabView)
+            TabViewOperations.dropNavigationReserve(tabView)
             hugContentWidth(tabRow, density)?.let { barWidth ->
                 hostParams.width = barWidth + shadowPad * 2
                 host.layoutParams = hostParams
@@ -440,7 +439,8 @@ internal object GlassBarInstaller {
             runCatching {
                 followBarOffset(host)
                 if (host.visibility != View.VISIBLE) return@preDraw true
-                if (restoreBarContentHeight(host)) return@preDraw true
+                val tabView = tabViewRef.get() ?: return@preDraw true
+                if (TabViewOperations.restoreBarContentHeight(tabView, tabRowRef.get(), barHeight)) return@preDraw true
                 if (scheduleStructureRefreshIfNeeded(host)) return@preDraw true
                 // 逐帧保持诚实：宿主会在自己的布局回合里撤销一部分页面手术——滚动容器的
                 // 裁剪内边距、页面的延伸高度——且都不以布局变化的形式通知出来。
@@ -611,23 +611,6 @@ internal object GlassBarInstaller {
         // Log.i("宿主重新点亮了自绘装饰层，已保持隐藏: ${view.javaClass.simpleName}")
     }
 
-    /** 皮肤刷新会恢复底栏的导航预留与停靠高度；拓扑指纹刻意不含几何，该不变量单独在 pre-draw 路径上维持。 */
-    private fun restoreBarContentHeight(host: GlassBarHostLayout): Boolean {
-        val tabView = tabViewRef.get() ?: return false
-        var changed = dropNavigationReserve(tabView) > 0
-        val lp = tabView.layoutParams
-        if (lp != null && barHeight > 0 && lp.height != barHeight) {
-            lp.height = barHeight
-            tabView.layoutParams = lp
-            changed = true
-        }
-        if (changed) {
-            tabView.requestLayout()
-            host.requestLayout()
-        }
-        return changed
-    }
-
     /** 玻璃层、投影与液滴随宿主底栏的平移与淡出联动。 */
     private fun followBarOffset(host: GlassBarHostLayout) {
         val tabView = tabViewRef.get() ?: return
@@ -719,7 +702,7 @@ internal object GlassBarInstaller {
             // 复用初始安装的同套处理。
             TabViewOperations.stripBarBackgrounds(tabView)
             TabViewOperations.disableTabWidgetStrips(tabView)
-            dropNavigationReserve(tabView)
+            TabViewOperations.dropNavigationReserve(tabView)
             val tabLp = tabView.layoutParams
             if (tabLp != null && barHeight > 0 && tabLp.height != barHeight) {
                 tabLp.height = barHeight

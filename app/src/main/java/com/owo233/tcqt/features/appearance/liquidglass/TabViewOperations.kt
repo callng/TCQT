@@ -22,6 +22,36 @@ internal object TabViewOperations {
         return null
     }
 
+    /** 丢弃停靠底栏为避开手势区预留的底部内边距，返回被丢弃的量。 */
+    fun dropNavigationReserve(tabView: View): Int {
+        val reserve = tabView.paddingBottom
+        if (reserve <= 0) return 0
+        tabView.setPadding(tabView.paddingLeft, tabView.paddingTop, tabView.paddingRight, 0)
+        return reserve
+    }
+
+    /** QQ can restore the docked height on either the bar or its nested row after a window resize. */
+    fun restoreBarContentHeight(tab: View, row: ViewGroup?, height: Int): Boolean {
+        if (height <= 0) return false
+        var changed = dropNavigationReserve(tab) > 0
+        val lp = tab.layoutParams
+        if (lp != null && lp.height != height) {
+            lp.height = height
+            tab.layoutParams = lp
+            changed = true
+        }
+        // QQTabWidget is its own row. QQTabLayout contains a separately measured strip.
+        if (row != null && row.parent === tab && row.height != height) {
+            val rowLp = row.layoutParams
+            if (rowLp.height != height) {
+                rowLp.height = height
+                row.layoutParams = rowLp
+                changed = true
+            }
+        }
+        return changed
+    }
+
     /** Keep the wrapper measured while QQ hides its child, including the touch target. */
     fun followNativeBar(host: ViewGroup, tab: View, surface: View?, indicator: View?, indicatorBaseY: Float = 0f): Boolean {
         val visible = tab.isVisible && tab.alpha > 0f

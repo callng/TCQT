@@ -299,6 +299,11 @@ internal object NewViewBarInstaller {
                     if (!visible) return@OnPreDrawListener true
                     val scaleChanged = applyScale(current.scale, current.position)
                     applyPosition(current.position)
+                    // The surface still has its previous size until the scale change is laid out.
+                    if (!scaleChanged && TabViewOperations.restoreBarContentHeight(tabView, row, surface.height)) {
+                        layoutSyncPending = true
+                        return@OnPreDrawListener true
+                    }
                     NewViewTabContentLayout.centerTabContent(row)
                     keepOwnBarChromeHidden(parent, tabView)
                     if (tabView.background != null || ++themeProbeCount % 20 == 1) {
