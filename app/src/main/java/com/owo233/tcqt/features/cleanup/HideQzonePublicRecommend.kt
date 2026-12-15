@@ -137,25 +137,24 @@ object HideQzonePublicRecommend : Feature(
         }
         if (CONSTANT_ENTRANCE in getCacheKeys()) {
             lookup(CONSTANT_ENTRANCE, bridge, cache, tracker) {
-                val serviceClasses = findMethod {
-                    matcher {
-                        paramCount(0)
-                        returnType("void")
-                        usingEqStrings("QzonePublicRecommendService", "loadEntranceCtrl")
-                    }
-                }.map { it.className }.toSet()
-                require(serviceClasses.isNotEmpty()) { "Public recommend service anchor not found" }
-                // Read calls from the string-anchored caller, avoiding repeated caller
-                // and class-method matching for all no-argument boolean candidates.
-                findMethod {
+                val candidates = findMethod {
                     matcher {
                         returnType("void")
                         usingEqStrings("isConstantEntranceEnabled: ", "em_qz_public_recommend_en")
                     }
                 }.flatMap { it.invokes }
-                    .filter { it.className in serviceClasses && it.paramCount == 0 && it.returnTypeName == "boolean" }
+                    .filter { it.paramCount == 0 && it.returnTypeName == "boolean" }
                     .distinctBy { it.descriptor }
-                    .single().descriptor
+                val candidateClasses = candidates.mapNotNull { it.declaredClass }.distinctBy { it.descriptor }
+                require(candidateClasses.isNotEmpty()) { "Constant entrance caller invokes not found" }
+                val ownerClasses = findMethod {
+                    searchInClass(candidateClasses)
+                    matcher {
+                        usingEqStrings("QZRecommendConfigModule", "QZONE_RECOMMEND_CONSTANT_ENTRANCE_ENABLED_KEY")
+                    }
+                }.map { it.className }.toSet()
+                require(ownerClasses.isNotEmpty()) { "Public recommend config anchor not found" }
+                candidates.single { it.className in ownerClasses }.descriptor
             }
         }
     }
