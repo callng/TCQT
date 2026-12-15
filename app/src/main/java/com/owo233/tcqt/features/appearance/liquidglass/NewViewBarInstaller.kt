@@ -176,7 +176,7 @@ internal object NewViewBarInstaller {
         val host = FloatingBarHostLayout(context)
         val theme = BottomBarTheme.fromNative(tabView)
         host.setDarkTheme(theme.dark)
-        host.shadowPadding = (BASE_SHADOW_DP * density).roundToInt()
+        host.setupShadow()
         appliedTheme = theme
         val config = FloatingBottomBarConfigStore.read()
         val mode = config.mode
@@ -299,11 +299,6 @@ internal object NewViewBarInstaller {
                     if (!visible) return@OnPreDrawListener true
                     val scaleChanged = applyScale(current.scale, current.position)
                     applyPosition(current.position)
-                    // The surface still has its previous size until the scale change is laid out.
-                    if (!scaleChanged && TabViewOperations.restoreBarContentHeight(tabView, row, surface.height)) {
-                        layoutSyncPending = true
-                        return@OnPreDrawListener true
-                    }
                     NewViewTabContentLayout.centerTabContent(row)
                     keepOwnBarChromeHidden(parent, tabView)
                     if (tabView.background != null || ++themeProbeCount % 20 == 1) {
@@ -403,9 +398,8 @@ internal object NewViewBarInstaller {
             scale = normalized,
             maximumWidth = widthBudget,
         )
+        host.setGeometryScale(normalized)
         val hostLp = host.layoutParams as? FrameLayout.LayoutParams ?: return false
-        // Match the space reserved by this layout even if density changed since installation.
-        host.shadowPadding = geometry.shadowPadding
         hostLp.width = geometry.totalWidth + geometry.shadowPadding * 2
         hostLp.height = geometry.barHeight + geometry.shadowPadding * 2
         val inset = effectiveNavigationInset(tabView)

@@ -211,18 +211,13 @@ internal class FloatingBarHostLayout(
     private var downX = 0f
     private var downY = 0f
     private var ancestorsBlocked = false
+    private var baseShadowPadding = (14f * density).roundToInt()
 
     var isDarkTheme: Boolean =
         runCatching { com.owo233.tcqt.core.env.HookEnv.isNightMode() }.getOrDefault(false)
         private set
-    var shadowPadding: Int = 0
-        set(value) {
-            field = value
-            shadowClipWidth = -1
-            shadowClipHeight = -1
-            setPadding(value, value, value, value)
-            invalidate()
-        }
+    var shadowPadding: Int = baseShadowPadding
+        private set
 
     init {
         setWillNotDraw(false)
@@ -230,6 +225,11 @@ internal class FloatingBarHostLayout(
         applyShadowColour()
         clipChildren = false
         clipToPadding = false
+    }
+
+    fun setupShadow() {
+        applyShadowColour()
+        setGeometryScale(1f)
     }
 
     fun setDarkTheme(dark: Boolean) {
@@ -254,6 +254,16 @@ internal class FloatingBarHostLayout(
     override fun onIntercept(event: MotionEvent): Boolean = dragHandler?.onIntercept(event) == true
 
     override fun onTouch(event: MotionEvent): Boolean = dragHandler?.onTouch(event) == true
+
+    fun setGeometryScale(scale: Float) {
+        val safeScale = scale.coerceIn(0.8f, 1.2f)
+        shadowPadding = (baseShadowPadding * safeScale).roundToInt()
+        shadowClipWidth = -1
+        shadowClipHeight = -1
+        setPadding(shadowPadding, shadowPadding, shadowPadding, shadowPadding)
+        invalidate()
+        requestLayout()
+    }
 
     private fun applyShadowColour() {
         shadowPaint.setShadowLayer(

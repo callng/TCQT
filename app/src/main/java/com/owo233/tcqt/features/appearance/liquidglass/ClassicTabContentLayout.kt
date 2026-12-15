@@ -122,6 +122,14 @@ internal object ClassicTabContentLayout {
         out[1] = max(out[1], offset + view.height)
     }
 
+    /** 丢弃停靠底栏为避开手势区预留的底部内边距，返回被丢弃的量。 */
+    fun dropNavigationReserve(tabView: View): Int {
+        val reserve = tabView.paddingBottom
+        if (reserve <= 0) return 0
+        tabView.setPadding(tabView.paddingLeft, tabView.paddingTop, tabView.paddingRight, 0)
+        return reserve
+    }
+
     // ---- 纯图标布局 ----
 
     /** 查找 Tab 的真实标题文字，排除未读角标。 */
