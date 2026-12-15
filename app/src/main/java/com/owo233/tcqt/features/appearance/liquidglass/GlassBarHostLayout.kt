@@ -65,7 +65,9 @@ internal class GlassBarHostLayout(
     /** 主题轮询计数：随绘制周期递增，周期性复核皮肤切换。 */
     private var themeProbeCount = 0
 
+    private var probeActive = false
     private var preDrawListener: ViewTreeObserver.OnPreDrawListener? = null
+    private var preDrawObserver: ViewTreeObserver? = null
     private val gravityTracker = GravityTiltTracker(context) { angle ->
         renderer?.onGravityAngle(angle)
     }
@@ -82,6 +84,7 @@ internal class GlassBarHostLayout(
         renderer = callback
         callback.onTheme(theme)
         callback.onGravityAngle(gravityTracker.currentAngle)
+        syncGravityTracker()
     }
 
     /**
@@ -163,36 +166,64 @@ internal class GlassBarHostLayout(
      * 主题回调负责重装；定期复核同时覆盖宿主异步更新的标签色。
      */
     fun attachThemeProbe() {
-        detachThemeProbe()
-        preDrawListener = ViewTreeObserver.OnPreDrawListener {
-            if (isAttachedToWindow) refreshThemeIfDue()
-            true
-        }
-        sampleRoot.viewTreeObserver.addOnPreDrawListener(preDrawListener)
-        if (isShown && windowVisibility == View.VISIBLE) gravityTracker.start()
+        probeActive = true
+        detachPreDrawProbe()
+        attachPreDrawProbe()
+        syncGravityTracker()
         invalidate()
         playRevealAnimation()
     }
 
     fun detachThemeProbe() {
+        probeActive = false
+        renderer = null
         gravityTracker.stop()
-        preDrawListener?.let { listener ->
-            runCatching { sampleRoot.viewTreeObserver.removeOnPreDrawListener(listener) }
-        }
-        preDrawListener = null
+        detachPreDrawProbe()
     }
 
-    override fun onVisibilityAggregated(isVisible: Boolean) {
-        super.onVisibilityAggregated(isVisible)
-        if (isVisible && preDrawListener != null) {
+    private fun attachPreDrawProbe() {
+        if (preDrawListener != null) return
+        val listener = ViewTreeObserver.OnPreDrawListener {
+            if (isAttachedToWindow) refreshThemeIfDue()
+            true
+        }
+        val observer = sampleRoot.viewTreeObserver
+        observer.addOnPreDrawListener(listener)
+        preDrawObserver = observer
+        preDrawListener = listener
+    }
+
+    private fun detachPreDrawProbe() {
+        preDrawListener?.let { listener ->
+            // sampleRoot 可能先于底栏 detach，使用注册时的 observer 注销。
+            preDrawObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(listener)
+        }
+        preDrawListener = null
+        preDrawObserver = null
+    }
+
+    private fun syncGravityTracker(visible: Boolean = isShown && windowVisibility == View.VISIBLE) {
+        if (renderer != null && isAttachedToWindow && visible) {
             gravityTracker.start()
         } else {
             gravityTracker.stop()
         }
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (probeActive) attachPreDrawProbe()
+        syncGravityTracker()
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        syncGravityTracker(isVisible)
+    }
+
     override fun onDetachedFromWindow() {
-        detachThemeProbe()
+        gravityTracker.stop()
+        detachPreDrawProbe()
         super.onDetachedFromWindow()
     }
 
