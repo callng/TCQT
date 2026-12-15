@@ -11,7 +11,7 @@ import com.owo233.tcqt.R
 import java.lang.ref.WeakReference
 
 /** Reversible changes to native tabs, separate from either renderer's installation state. */
-internal class TabViewSnapshot(tab: ViewGroup, originalAlpha: Float = tab.alpha) {
+internal class TabViewSnapshot(tab: ViewGroup) {
     private val target = WeakReference(tab)
     private val parent = WeakReference(tab.parent as? ViewGroup)
     val originalIndex = parent.get()?.indexOfChild(tab) ?: -1
@@ -20,7 +20,7 @@ internal class TabViewSnapshot(tab: ViewGroup, originalAlpha: Float = tab.alpha)
 
     init {
         fun capture(view: View) {
-            states += ViewState(view, if (view === tab) originalAlpha else view.alpha)
+            states += ViewState(view)
             if (view is ViewGroup) view.children.forEach(::capture)
         }
         capture(tab)
@@ -55,7 +55,8 @@ internal class TabViewSnapshot(tab: ViewGroup, originalAlpha: Float = tab.alpha)
 
     // Capture and restore QQ's existing TabWidget rather than replacing the host widget.
     @Suppress("DEPRECATION")
-    private class ViewState(target: View, private val alpha: Float) {
+    private class ViewState(target: View) {
+        private val alpha = target.alpha
         val view = WeakReference(target)
         val params = target.layoutParams
         private val width = params?.width ?: 0

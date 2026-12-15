@@ -186,7 +186,7 @@ internal object QQTabLocator {
     /** 屏幕上位置最低的、满足 Tab 行结构特征的容器。 */
     private fun findTabRowByShape(root: View?): ViewGroup? {
         if (root == null || root.visibility != View.VISIBLE) return null
-        if (root is GlassBarHostLayout) return null // 已被本模块接管
+        if (root is FloatingBarTouchLayout) return null // 已被本模块接管
         var best: ViewGroup? = if (looksLikeTabRow(root)) root as? ViewGroup else null
         if (root is ViewGroup) {
             for (child in root.children) {
@@ -212,7 +212,7 @@ internal object QQTabLocator {
     private fun tightestWrapper(row: ViewGroup): ViewGroup {
         var best: ViewGroup = row
         var parent = row.parent
-        while (parent is ViewGroup && parent !is GlassBarHostLayout) {
+        while (parent is ViewGroup && parent !is FloatingBarTouchLayout) {
             if (parent.height > row.height * 1.6f) break
             best = parent
             parent = parent.parent
