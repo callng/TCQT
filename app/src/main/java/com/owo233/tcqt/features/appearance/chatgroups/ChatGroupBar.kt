@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -63,6 +62,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -188,6 +189,19 @@ internal class ChatGroupBarView(context: Context, private val onFocus: () -> Uni
     }
 }
 
+private val TabHorizontalPadding = 12.dp
+private val BadgeSpacing = 6.dp
+private val BadgeMinSize = 18.dp
+private val BadgeHorizontalPadding = 5.dp
+
+internal fun Density.chatGroupTabWidthPx(titleWidth: Int, badgeTextWidth: Int?): Int {
+    // QQ's font levels produce fractional densities. Compose rounds each padding edge separately.
+    val width = titleWidth + 2 * TabHorizontalPadding.roundToPx()
+    if (badgeTextWidth == null) return width
+    val badgeWidth = maxOf(BadgeMinSize.roundToPx(), badgeTextWidth + 2 * BadgeHorizontalPadding.roundToPx())
+    return width + BadgeSpacing.roundToPx() + badgeWidth
+}
+
 @Composable
 internal fun ChatGroupTabs(
     tabs: List<ChatGroupTab>,
@@ -210,7 +224,8 @@ internal fun ChatGroupTabs(
     val list = rememberLazyListState()
     val ids = tabs.map { it.id }
     var displayedIds by remember(ids) { mutableStateOf(ids) }
-    val displayed = displayedIds.map { id -> tabs.first { it.id == id } }
+    val tabsById = remember(tabs) { tabs.associateBy { it.id } }
+    val displayed = displayedIds.map(tabsById::getValue)
     var reordering by remember { mutableStateOf(false) }
     var dragged by remember(ids) { mutableStateOf<String?>(null) }
     var draggedWidth by remember { mutableFloatStateOf(0f) }
@@ -235,25 +250,20 @@ internal fun ChatGroupTabs(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BoxWithConstraints(Modifier.weight(1f).height(height).clipToBounds()) {
-                val viewportPx = with(density) { maxWidth.toPx() }
+                val viewportPx = constraints.maxWidth
                 val edgePx = with(density) { 32.dp.toPx() }
                 val speedPx = with(density) { 520.dp.toPx() }
-                // Telegram FilterTabsView.onMeasure adds an equal share of spare width to each tab.
-                val [fittedTabs, widths] = remember(tabs, maxWidth, titleStyle, density) {
-                    fun tabWidth(tab: ChatGroupTab): Float {
-                        val title = textMeasurer.measure(tab.title, titleStyle).size.width.toFloat()
-                        val counter = if (tab.unreadCount > 0) {
-                            maxOf(with(density) { 18.dp.toPx() },
-                                textMeasurer.measure(tab.unreadCount.toString(), counterStyle).size.width + with(density) { 10.dp.toPx() }) +
-                                with(density) { 6.dp.toPx() }
-                        } else 0f
-                        return title + counter + with(density) { 24.dp.toPx() }
+                val widths = remember(tabs, viewportPx, textMeasurer, titleStyle, counterStyle) {
+                    val natural = tabs.map { tab ->
+                        val title = textMeasurer.measure(tab.title, titleStyle, maxLines = 1).size.width
+                        val badge = if (tab.unreadCount > 0) {
+                            textMeasurer.measure(tab.unreadCount.toString(), counterStyle, maxLines = 1).size.width
+                        } else null
+                        density.chatGroupTabWidthPx(title, badge)
                     }
-                    val fullTitles = tabs.map { if (it.id == "all") it.copy(title = "所有") else it }
-                    val fitted = if (fullTitles.sumOf { tabWidth(it).toDouble() } <= viewportPx) fullTitles else tabs
-                    val natural = fitted.map(::tabWidth)
-                    val extra = ((viewportPx - natural.sum()) / fitted.size).coerceAtLeast(0f)
-                    fitted.associateBy { it.id } to fitted.mapIndexed { index, tab ->
+                    val spare = (viewportPx - natural.sum()).coerceAtLeast(0)
+                    tabs.mapIndexed { index, tab ->
+                        val extra = spare / tabs.size + if (index < spare % tabs.size) 1 else 0
                         tab.id to with(density) { (natural[index] + extra).toDp() }
                     }.toMap()
                 }
@@ -338,7 +348,8 @@ internal fun ChatGroupTabs(
                     itemsIndexed(displayed, key = { _, tab -> tab.id }) { index, tab ->
                         val isSelected = tab.id == selected
                         ChatGroupChip(
-                            tab = fittedTabs.getValue(tab.id),
+                            tab = tab,
+                            minWidth = widths.getValue(tab.id),
                             titleStyle = titleStyle,
                             counterStyle = counterStyle,
                             pillHeight = pillHeight,
@@ -349,7 +360,7 @@ internal fun ChatGroupTabs(
                             onEdit = { onEdit(tab.id) },
                             onDelete = { onDelete(tab.id) },
                             onMarkRead = { onMarkRead(tab.id) },
-                            modifier = Modifier.width(widths.getValue(tab.id)).height(height)
+                            modifier = Modifier.height(height)
                                 .animateItem(placementSpec = if (dragged == tab.id) null else tween(140))
                                 .graphicsLayer { alpha = if (dragged == tab.id) 0f else 1f }
                                 .semantics {
@@ -372,7 +383,8 @@ internal fun ChatGroupTabs(
                 }
                 dragged?.let { id ->
                     ChatGroupChip(
-                        tab = fittedTabs.getValue(id),
+                        tab = tabsById.getValue(id),
+                        minWidth = with(density) { draggedWidth.toDp() },
                         titleStyle = titleStyle,
                         counterStyle = counterStyle,
                         pillHeight = pillHeight,
@@ -381,7 +393,7 @@ internal fun ChatGroupTabs(
                         reordering = true,
                         onClick = {},
                         modifier = Modifier.offset { IntOffset((pointerX - grabOffset).roundToInt(), 0) }
-                            .width(with(density) { draggedWidth.toDp() }).height(height).clearAndSetSemantics {},
+                            .height(height).clearAndSetSemantics {},
                     )
                 }
             }
@@ -400,9 +412,10 @@ internal fun ChatGroupTabs(
 @Composable
 private fun ChatGroupChip(
     tab: ChatGroupTab,
+    minWidth: Dp,
     titleStyle: TextStyle,
     counterStyle: TextStyle,
-    pillHeight: androidx.compose.ui.unit.Dp,
+    pillHeight: Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isSelected: Boolean = false,
@@ -424,22 +437,22 @@ private fun ChatGroupChip(
     Box(modifier.combinedClickable(interactionSource = interactionSource, indication = null, onClick = onClick,
         onLongClickLabel = "文件夹菜单", onLongClick = if (reordering) null else ({ menu = true }))) {
         Row(
-            Modifier.fillMaxWidth().height(pillHeight).align(Alignment.Center)
+            Modifier.widthIn(min = minWidth).height(pillHeight).align(Alignment.Center)
                 .squircleSurface(background, pillHeight / 2, extension = 1f)
                 .indication(interactionSource, LocalIndication.current)
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = TabHorizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(BadgeSpacing, Alignment.CenterHorizontally),
         ) {
             Text(tab.title, style = titleStyle,
                 color = if (isSelected || menu) colors.primary else colors.onSurfaceSecondary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (tab.unreadCount > 0) {
-                Box(Modifier.heightIn(min = 18.dp).widthIn(min = 18.dp)
+                Box(Modifier.heightIn(min = BadgeMinSize).widthIn(min = BadgeMinSize)
                     .squircleBackground(if (isSelected || menu) colors.primary else colors.onSurfaceSecondary.copy(alpha = 0.14f),
-                        9.dp, extension = 1f).padding(horizontal = 5.dp),
+                        BadgeMinSize / 2, extension = 1f).padding(horizontal = BadgeHorizontalPadding),
                     contentAlignment = Alignment.Center) {
-                    Text(tab.unreadCount.toString(), style = counterStyle,
+                    Text(tab.unreadCount.toString(), style = counterStyle, maxLines = 1,
                         color = if (isSelected || menu) colors.onPrimary else colors.onSurfaceSecondary)
                 }
             }
