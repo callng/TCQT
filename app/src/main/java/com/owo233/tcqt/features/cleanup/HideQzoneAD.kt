@@ -9,6 +9,7 @@ import com.owo233.tcqt.core.action.ActionProcess
 import com.owo233.tcqt.core.env.HookEnv
 import com.owo233.tcqt.core.env.load
 import com.owo233.tcqt.core.env.toClass
+import com.owo233.tcqt.core.hook.doNothing
 import com.owo233.tcqt.core.hook.hookAfter
 import com.owo233.tcqt.core.hook.hookBefore
 import com.owo233.tcqt.core.hook.hookMethodBefore
@@ -34,9 +35,14 @@ object HideQzoneAD : Feature(
                 "com.qzone.reborn.feedpro.itemview.QzoneFeedProGeneralBigCardItemView",
                 "com.qzone.reborn.feedpro.itemview.QZoneAdFeedProForwardMixPicVideoItemView",
                 "com.qzone.reborn.feedpro.widget.comment.QZoneFeedProDetailBottomAdBlockView", // 说说详情页广告
+                "com.qzone.reborn.feedpro.widget.comment.QZoneFeedProDetailCommentAdItemView",
 
                 // FeedX
                 "com.qzone.reborn.feedx.itemview.ad.QZoneAdRewardFeedItemView",
+                "com.qzone.reborn.feedx.itemview.ad.tianshu.QZoneAdTianshuBaseFeedItemView",
+                "com.qzone.reborn.feedx.itemview.ad.tianshu.QZoneAdTianshuPicWithButtonFeedItemView",
+                "com.qzone.reborn.feedx.presenter.detailcomment.QZoneFeedxDetailAdBlockView",
+                "com.qzone.reborn.feedx.presenter.detailcomment.QZoneFeedxDetailCommentAdItemView",
             ).forEach { name ->
                 load(name)
                     ?.getDeclaredConstructor(Context::class.java)
@@ -52,6 +58,18 @@ object HideQzoneAD : Feature(
                         }
                     }
             }
+
+            load("com.tencent.mobileqq.vas.adv.qzone.api.impl.VasQZoneApiImpl")
+                ?.declaredMethods
+                ?.filter {
+                    it.name in setOf(
+                        "requestAdvAsync",
+                        "requestAlbumLayerMidAd",
+                        "requestFeedAdvAsync",
+                        "requestPreloadFeedAdv",
+                    )
+                }
+                ?.forEach { it.doNothing() }
 
             load("com.tencent.mobileqq.vas.adv.qzone.logic.AlbumRecommendAdvController")
                 ?.hookMethodBefore({
