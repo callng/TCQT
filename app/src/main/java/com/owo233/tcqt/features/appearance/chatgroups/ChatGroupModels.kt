@@ -2,6 +2,8 @@ package com.owo233.tcqt.features.appearance.chatgroups
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 
 internal enum class ChatCategory(val id: String, val title: String) {
     ALL("all", "所有"), GROUP("group", "群聊"), FRIEND("friend", "好友"),
@@ -84,7 +86,9 @@ internal data class ChatGroupConfig(
 
         fun decode(value: String): ChatGroupConfig {
             if (value.isBlank()) return ChatGroupConfig()
-            val config = json.decodeFromString<ChatGroupConfig>(value)
+            val fields = requireNotNull(json.parseToJsonElement(value) as? JsonObject)
+            require(fields.isEmpty() || "accounts" in fields || "orders" in fields || "selections" in fields)
+            val config = json.decodeFromJsonElement<ChatGroupConfig>(fields)
             // Config backups are an external boundary. Do not accept duplicate tab identities.
             config.accounts.values.forEach { groups ->
                 require(groups.map { it.id }.distinct().size == groups.size)

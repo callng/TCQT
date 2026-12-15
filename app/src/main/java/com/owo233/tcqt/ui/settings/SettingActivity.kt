@@ -2,17 +2,18 @@ package com.owo233.tcqt.ui.settings
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -27,7 +29,8 @@ import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.ViewModelProvider
 import com.owo233.tcqt.core.action.ActionRegistry
 import com.owo233.tcqt.core.command.ModuleCommandBus
-import com.owo233.tcqt.core.config.ConfigBackupManager
+import com.owo233.tcqt.core.config.ConfigBackupManager.Result as TransferResult
+import com.owo233.tcqt.core.config.ModuleThemeMode
 import com.owo233.tcqt.core.config.ThemeSettings
 import com.owo233.tcqt.core.dexkit.DexKitCache
 import com.owo233.tcqt.core.env.ModuleComponents
@@ -46,6 +49,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -69,8 +73,6 @@ class SettingActivity : BaseComposeActivity() {
             settingsModel.importPngIcon(contentResolver, uri)
         }
 
-    private var onRestoreSuccessCallback: (() -> Unit)? = null
-
     private val backupDirectoryPicker =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode != RESULT_OK) return@registerForActivityResult
@@ -83,50 +85,13 @@ class SettingActivity : BaseComposeActivity() {
                     (Intent.FLAG_GRANT_READ_URI_PERMISSION or
                         Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
 
-            runCatching {
-                contentResolver.takePersistableUriPermission(uri, takeFlags)
-            }
-                .onFailure { e ->
-                    Log.w("Failed to persist tree uri permission: $uri, flags=$takeFlags", e)
-                }
-
-            if (!ConfigBackupManager.isBackupDirectoryUriValid(this, uri)) {
-                Toasts.error("目录无效或无写入权限，请重新选择")
-                return@registerForActivityResult
-            }
-
-            ConfigBackupManager.saveBackupDirectoryUri(uri)
-            performBackupToDirectory(uri)
+            settingsModel.backup(this, uri, takeFlags)
         }
 
     private val restoreFilePicker =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) {
-                val takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION
-                try {
-                    contentResolver.takePersistableUriPermission(uri, takeFlags)
-                } catch (_: Exception) {}
-                performRestore(uri) {
-                    onRestoreSuccessCallback?.invoke()
-                }
-            }
+            if (uri != null) settingsModel.restore(this, uri)
         }
-
-    private fun startBackup(forceChooseDirectory: Boolean = false) {
-        if (forceChooseDirectory) {
-            ConfigBackupManager.clearBackupDirectoryUri()
-            launchBackupDirectoryPicker()
-            return
-        }
-
-        val savedUri = ConfigBackupManager.getBackupDirectoryUri()
-        if (savedUri != null && ConfigBackupManager.isBackupDirectoryUriValid(this, savedUri)) {
-            performBackupToDirectory(savedUri)
-        } else {
-            ConfigBackupManager.clearBackupDirectoryUri()
-            launchBackupDirectoryPicker()
-        }
-    }
 
     private fun launchBackupDirectoryPicker() {
         val intent =
@@ -139,37 +104,6 @@ class SettingActivity : BaseComposeActivity() {
                 )
             }
         backupDirectoryPicker.launch(intent)
-    }
-
-    private fun performBackupToDirectory(directoryUri: Uri) {
-        val success = ConfigBackupManager.backupConfigToDirectory(this, directoryUri)
-        if (success) {
-            Toasts.success("备份成功")
-        } else {
-            ConfigBackupManager.clearBackupDirectoryUri()
-            Toasts.error("备份失败，请手动重新选择目录")
-        }
-    }
-
-    private fun performRestore(uri: Uri, onSuccess: () -> Unit) {
-        when (val result = ConfigBackupManager.restoreConfig(this, uri)) {
-            is ConfigBackupManager.RestoreResult.Success -> {
-                Toasts.success("还原成功，已恢复 ${result.count} 项配置")
-                onSuccess()
-            }
-
-            ConfigBackupManager.RestoreResult.InvalidFile -> {
-                Toasts.error("无效的备份文件")
-            }
-
-            ConfigBackupManager.RestoreResult.VersionMismatch -> {
-                Toasts.error("备份文件版本不兼容")
-            }
-
-            is ConfigBackupManager.RestoreResult.Error -> {
-                Toasts.error("还原失败: ${result.exception.message}")
-            }
-        }
     }
 
     private fun openUrlInDefaultBrowser(url: String) {
@@ -231,22 +165,38 @@ class SettingActivity : BaseComposeActivity() {
                 var showBugReportDialog by rememberSaveable { mutableStateOf(false) }
                 var isExportingBugReport by remember { mutableStateOf(false) }
 
-                DisposableEffect(viewModel) {
-                    onRestoreSuccessCallback = {
-                        viewModel.reloadPersistedSettings()
-                        viewModel.recalculateStats()
-                        moduleThemeMode = ThemeSettings.themeMode
-                        monetEnabled = ThemeSettings.monetEnabled
-                        restartPrompt = RestartPrompt.Restore
-                    }
-                    onDispose {
-                        onRestoreSuccessCallback = null
+                LaunchedEffect(viewModel.transfer.result) {
+                    val result = viewModel.transfer.takeResult() ?: return@LaunchedEffect
+                    when (result) {
+                        TransferResult.ChooseDirectory -> launchBackupDirectoryPicker()
+                        TransferResult.InvalidDirectory -> Toasts.error("目录无效或无写入权限，请重新选择")
+                        TransferResult.BackedUp -> Toasts.success("备份成功")
+                        TransferResult.BackupFailed -> Toasts.error("备份失败，请手动重新选择目录")
+                        TransferResult.InvalidFile -> Toasts.error("无效的备份文件")
+                        TransferResult.VersionMismatch -> Toasts.error("备份文件版本不兼容")
+                        is TransferResult.RestoreFailed -> Toasts.error("还原失败: ${result.exception.message}")
+                        is TransferResult.Restored -> {
+                            moduleThemeMode = ModuleThemeMode.fromStoredValue(
+                                result.settings.getValue(ThemeSettings.KEY_THEME_MODE) as String,
+                            )
+                            monetEnabled = result.settings.getValue(ThemeSettings.KEY_MONET_ENABLED) as Boolean
+                            restartPrompt = RestartPrompt.Restore
+                            Toasts.success("还原成功，已恢复 ${result.count} 项配置")
+                        }
                     }
                 }
 
                 BackHandler(enabled = viewModel.navigationStack.size == 1) { finish() }
 
                 UiScene {
+                    if (viewModel.transfer.busy) {
+                        GlassDialog(show = true, backdrop = LocalUiBackdrop.current, onDismissRequest = {}) {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(size = 28.dp, strokeWidth = 3.dp)
+                            }
+                        }
+                    }
+
                     if (showClearDialog) {
                         TCQTAlertDialog(
                             onDismissRequest = { showClearDialog = false },
@@ -278,11 +228,11 @@ class SettingActivity : BaseComposeActivity() {
                             onDismissRequest = { showBackupDialog = false },
                             onBackup = {
                                 showBackupDialog = false
-                                startBackup()
+                                viewModel.backup(this@SettingActivity)
                             },
                             onBackupWithNewDirectory = {
                                 showBackupDialog = false
-                                startBackup(forceChooseDirectory = true)
+                                launchBackupDirectoryPicker()
                             },
                             onRestore = {
                                 showBackupDialog = false
@@ -453,12 +403,14 @@ class SettingActivity : BaseComposeActivity() {
                         themeMode = moduleThemeMode,
                         monetEnabled = monetEnabled,
                         onThemeModeChange = { mode ->
-                            ThemeSettings.setThemeMode(mode)
-                            moduleThemeMode = mode
+                            runCatching { ThemeSettings.setThemeMode(mode) }
+                                .onSuccess { moduleThemeMode = mode }
+                                .onFailure { Toasts.error("主题保存失败，请重试") }
                         },
                         onMonetEnabledChange = { enabled ->
-                            ThemeSettings.monetEnabled = enabled
-                            monetEnabled = enabled
+                            runCatching { ThemeSettings.monetEnabled = enabled }
+                                .onSuccess { monetEnabled = enabled }
+                                .onFailure { Toasts.error("主题保存失败，请重试") }
                         },
                         onBack = { if (!viewModel.navigateUp()) finish() },
                         onSearchRequested = viewModel::enterSearch,

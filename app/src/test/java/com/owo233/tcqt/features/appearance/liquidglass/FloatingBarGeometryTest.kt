@@ -2,9 +2,27 @@ package com.owo233.tcqt.features.appearance.liquidglass
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class FloatingBarGeometryTest {
+    @Test fun pressExcludesShadowAndTransparentCorners() {
+        assertFalse(FloatingBarGeometry.containsPill(250f, -11f, 400, 64))
+        assertFalse(FloatingBarGeometry.containsPill(250f, 65f, 400, 64))
+        assertFalse(FloatingBarGeometry.containsPill(-1f, 32f, 400, 64))
+        assertFalse(FloatingBarGeometry.containsPill(400f, 32f, 400, 64))
+        assertFalse(FloatingBarGeometry.containsPill(2f, 2f, 400, 64))
+        assertFalse(FloatingBarGeometry.containsPill(398f, 62f, 400, 64))
+    }
+
+    @Test fun pressIncludesBothRoundedEndsAndAllTabs() {
+        assertTrue(FloatingBarGeometry.containsPill(1f, 32f, 400, 64))
+        assertTrue(FloatingBarGeometry.containsPill(399f, 32f, 400, 64))
+        for (slot in 0..3) {
+            assertTrue(FloatingBarGeometry.containsPill(50f + slot * 100, 1f, 400, 64))
+        }
+    }
+
     @Test fun largeScaleFitsViewportIncludingShadow() {
         val geometry = FloatingBarGeometry.fromBase(64, 250, 64, 14, 4, 1.2f, 1000)
         assertTrue(geometry.totalWidth + geometry.shadowPadding * 2 <= 1000)

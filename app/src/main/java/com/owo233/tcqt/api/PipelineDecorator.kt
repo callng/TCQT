@@ -9,7 +9,7 @@ package com.owo233.tcqt.api
  * ```kotlin
  * class RecallHeaderTip : OnAIOViewUpdate {
  *     override fun isAvailable() = featureEnabled && AntiRecallConfig.isTopTipEnabled()
- *     override fun activate() { if (!registered) RecallManager.addListener(::onRecalled) }
+ *     override fun activate() { if (!registered) RecallManager.observeHistory(::refreshBoundMessages) }
  * }
  * ```
  *

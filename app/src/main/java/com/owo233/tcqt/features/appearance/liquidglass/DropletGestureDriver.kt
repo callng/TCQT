@@ -12,6 +12,7 @@ import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sign
 
 /**
  * 液滴的按压与拖拽驱动器。
@@ -27,7 +28,10 @@ internal class DropletGestureDriver(
     droplet: View,
     tabRow: ViewGroup?,
     private val density: Float,
-) : GlassBarHostLayout.DragHandler {
+    private val pillGrowthDp: Float = PILL_GROWTH_DP,
+    private val enableRubberBand: Boolean = false,
+    private val pressAnywhere: Boolean = false,
+) {
 
     private val dropletRef = WeakReference(droplet)
     private var tabRowRef = WeakReference(tabRow)
@@ -41,11 +45,17 @@ internal class DropletGestureDriver(
     private val press = DampedSpring(1.0f, 1000f, 0.001f, 0f)
     private val scaleX = DampedSpring(0.6f, 250f, 0.001f, 1f)
     private val scaleY = DampedSpring(0.7f, 250f, 0.001f, 1f)
+    private val panelOffset = DampedSpring(1.0f, 300f, 0.5f, 0f)
 
     private var downX = 0f
     private var downY = 0f
+    private var downRawX = 0f
+    private var lastRawX = 0f
     private var dragStartValue = 0f
-    private var dragging = false
+    private var targetBeforeDrag = 0f
+    private var tracking = false
+    var dragging = false
+        private set
     private var releasePending = false
 
     /** 帧循环状态。 */
@@ -80,6 +90,7 @@ internal class DropletGestureDriver(
      */
     fun setTabRow(tabRow: ViewGroup?) {
         tabRowRef = WeakReference(tabRow)
+        tracking = false
         dragging = false
         releasePending = false
         lastSampleMs = 0L
@@ -89,6 +100,7 @@ internal class DropletGestureDriver(
         press.snapTo(0f)
         scaleX.snapTo(1f)
         scaleY.snapTo(1f)
+        panelOffset.snapTo(0f)
         apply()
     }
 
@@ -112,6 +124,7 @@ internal class DropletGestureDriver(
             press.snapTo(0f)
             scaleX.snapTo(1f)
             scaleY.snapTo(1f)
+            panelOffset.snapTo(0f)
             apply()
             return
         }
@@ -124,77 +137,73 @@ internal class DropletGestureDriver(
 
     // ---- 手势 ----
 
-    override fun onIntercept(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                downX = event.x
-                downY = event.y
-                dragging = false
-                if (isOverDroplet(event)) {
-                    pressOn()
-                    schedule()
-                }
-                return false
-            }
-
-            MotionEvent.ACTION_MOVE -> {
-                if (dragging) return true
-                val droplet = dropletRef.get() ?: return false
-                if (droplet.visibility != View.VISIBLE) return false
-                val dx = event.x - downX
-                val dy = event.y - downY
-                if (abs(dx) > touchSlop && abs(dx) > abs(dy)) {
-                    dragging = true
-                    dragStartValue = position.target
-                    pressOn()
-                    schedule()
-                    return true
-                }
-                return false
-            }
-
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                release()
-                return false
-            }
+    fun onDown(event: MotionEvent): Boolean {
+        val pill = pillRef.get() ?: return false
+        if (!FloatingBarGeometry.containsPill(event.x - pill.x, event.y - pill.y, pill.width, pill.height)) {
+            return false
         }
-        return false
-    }
-
-    override fun onTouch(event: MotionEvent): Boolean {
-        val tabRow = tabRowRef.get()
-        if (!dragging || tabRow == null) return false
-        val count = tabCount(tabRow)
-        when (event.actionMasked) {
-            MotionEvent.ACTION_MOVE -> {
-                val tabWidth = tabWidth(tabRow)
-                if (tabWidth > 0f) {
-                    val value = dragStartValue + (event.x - downX) / tabWidth
-                    position.animateTo(value.coerceIn(0f, count - 1f))
-                    schedule()
-                }
-                return true
-            }
-
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                // 吸附到最近的 Tab 索引，选中状态以宿主为唯一事实来源。
-                val index = position.target.coerceIn(0f, count - 1f).roundToInt()
-                position.animateTo(index.toFloat())
-                velocity.animateTo(0f)
-                dragging = false
-                release()
-                val tab = QQTabLocator.tabAt(tabRow, index)
-                if (tab != null && !tab.isSelected) tab.performClick()
-                return true
-            }
+        tracking = true
+        downX = event.x
+        downY = event.y
+        downRawX = event.rawX
+        lastRawX = downRawX
+        val droplet = dropletRef.get() ?: return true
+        if (droplet.visibility == View.VISIBLE && (pressAnywhere || isOverDroplet(event, droplet))) {
+            pressOn()
+            schedule()
         }
         return true
     }
 
-    /** 命中判定：translationX 是对布局位置的偏移，该位置已含宿主投影内边距。 */
-    private fun isOverDroplet(event: MotionEvent): Boolean {
-        val droplet = dropletRef.get() ?: return false
-        if (droplet.visibility != View.VISIBLE) return false
+    fun onMove(event: MotionEvent): Boolean {
+        if (!tracking) return false
+        val tabRow = tabRowRef.get() ?: return false
+        val dx = event.rawX - downRawX
+        if (!dragging) {
+            if (dropletRef.get()?.visibility != View.VISIBLE) return false
+            if (abs(dx) <= touchSlop || abs(dx) <= abs(event.y - downY)) return false
+            dragging = true
+            targetBeforeDrag = position.target
+            dragStartValue = if (pressAnywhere) indexAtHostX(downX, tabRow).toFloat() else targetBeforeDrag
+            pressOn()
+        }
+        val width = tabWidth(tabRow)
+        if (width > 0f) {
+            val value = dragStartValue + dx / width
+            position.animateTo(value.coerceIn(0f, tabCount(tabRow) - 1f))
+            if (enableRubberBand) panelOffset.snapTo(panelOffset.value + (event.rawX - lastRawX))
+            lastRawX = event.rawX
+        }
+        schedule()
+        return true
+    }
+
+    fun onEnd(cancelled: Boolean) {
+        if (!tracking) return
+        tracking = false
+        releasePending = true
+        schedule()
+        if (!dragging) return
+
+        dragging = false
+        val tabRow = tabRowRef.get()
+        val target = if (cancelled) {
+            // 手势期间宿主可能已切页，优先采用当前选中项。
+            QQTabLocator.selectedIndex(tabRow).takeIf { it >= 0 } ?: targetBeforeDrag.roundToInt()
+        } else {
+            position.target.roundToInt()
+        }
+        val index = target.coerceIn(0, tabCount(tabRow) - 1)
+        position.animateTo(index.toFloat())
+        velocity.animateTo(0f)
+        if (enableRubberBand) panelOffset.animateTo(0f)
+        if (!cancelled) {
+            val tab = QQTabLocator.tabAt(tabRow, index)
+            if (tab != null && !tab.isSelected) tab.performClick()
+        }
+    }
+
+    private fun isOverDroplet(event: MotionEvent, droplet: View): Boolean {
         val left = droplet.left + droplet.translationX
         val width = droplet.layoutParams?.width?.takeIf { it > 0 } ?: droplet.width
         return event.x >= left && event.x <= left + width
@@ -203,15 +212,11 @@ internal class DropletGestureDriver(
     // ---- 按压与释放 ----
 
     private fun pressOn() {
+        releasePending = false
         lastSampleMs = 0L
         press.animateTo(1f)
         scaleX.animateTo(PRESSED_SCALE)
         scaleY.animateTo(PRESSED_SCALE)
-    }
-
-    private fun release() {
-        releasePending = true
-        schedule()
     }
 
     /** 液滴接近目标后才让按压与缩放回落，形成连贯的收尾动作。 */
@@ -245,6 +250,7 @@ internal class DropletGestureDriver(
         running = press.update(dt) || running
         running = scaleX.update(dt) || running
         running = scaleY.update(dt) || running
+        if (enableRubberBand) running = panelOffset.update(dt) || running
 
         apply()
         maybeFinishRelease()
@@ -252,7 +258,8 @@ internal class DropletGestureDriver(
         // 释放可能重新启动按压与缩放弹簧，须在释放之后复检，
         // 否则循环会提前终止，液滴停留在按住尺寸。
         running = press.isRunning || scaleX.isRunning || scaleY.isRunning ||
-            position.isRunning || velocity.isRunning || running
+            position.isRunning || velocity.isRunning ||
+            (enableRubberBand && panelOffset.isRunning) || running
 
         if (running || releasePending || dragging) {
             frameScheduled = true
@@ -328,7 +335,7 @@ internal class DropletGestureDriver(
         // 整栏轻量放大，药丸同时承载跟随液滴的交互辉光。
         val pill = pillRef.get()
         if (pill != null && pill.width > 0) {
-            val grow = 1f + (PILL_GROWTH_DP * density / pill.width) * p
+            val grow = 1f + (pillGrowthDp * density / pill.width) * p
             val host = hostRef.get()
             val grown = host ?: pill
             grown.scaleX = grow
@@ -344,6 +351,16 @@ internal class DropletGestureDriver(
             }
         }
 
+        if (enableRubberBand) {
+            val pillWidth = pill?.width?.takeIf { it > 0 }?.toFloat() ?: host?.width?.toFloat() ?: 0f
+            if (host != null && pillWidth > 0f) {
+                val fraction = (panelOffset.value / pillWidth).coerceIn(-1f, 1f)
+                val absF = abs(fraction)
+                val eased = 1f - (1f - absF) * (1f - absF)
+                host.translationX = (RUBBER_BAND_DP * density) * sign(fraction) * eased
+            }
+        }
+
         // 真实 Tab 恒保持自然尺寸：拖拽中放大的图标是液滴折射的
         // 放大副本，此处再缩放会与折射效果叠加成两倍。
         for (tab in tabRow.children) {
@@ -352,6 +369,20 @@ internal class DropletGestureDriver(
                 tab.scaleY = 1f
             }
         }
+    }
+
+    private fun indexAtHostX(hostX: Float, tabRow: ViewGroup): Int {
+        val count = tabCount(tabRow)
+        val width = tabWidth(tabRow)
+        if (width <= 0f) return position.target.roundToInt().coerceIn(0, count - 1)
+        val host = hostRef.get()
+        val rowLeft = if (host != null && ViewGeometry.positionIn(tabRow, host, geometryPos)) {
+            geometryPos[0].toFloat()
+        } else {
+            0f
+        }
+        val firstLeft = QQTabLocator.tabAt(tabRow, 0)?.left?.toFloat() ?: 0f
+        return ((hostX - rowLeft - firstLeft) / width).toInt().coerceIn(0, count - 1)
     }
 
     private fun tabWidth(tabRow: ViewGroup?): Float {
@@ -376,5 +407,8 @@ internal class DropletGestureDriver(
 
         /** 按住时整栏的放大增量（dp）。 */
         const val PILL_GROWTH_DP = 8f
+
+        /** 拖拽时整栏橡皮筋横移上限（dp，对齐 KernelSU）。 */
+        const val RUBBER_BAND_DP = 4f
     }
 }

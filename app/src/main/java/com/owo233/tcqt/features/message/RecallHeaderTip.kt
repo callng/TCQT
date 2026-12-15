@@ -57,7 +57,7 @@ class RecallHeaderTip : OnAIOViewUpdate {
 
     override fun activate() {
         if (!listenerRegistered) {
-            RecallManager.addListener(::onMessageRecalled)
+            RecallManager.observeHistory(::refreshBoundMessages)
             listenerRegistered = true
         }
     }
@@ -83,12 +83,11 @@ class RecallHeaderTip : OnAIOViewUpdate {
         render(view, RecallManager.isMessageRecalled(keys))
     }
 
-    private fun onMessageRecalled(key: RecallManager.MessageKey) {
+    private fun refreshBoundMessages() {
         SyncUtils.runOnUiThread {
-            boundMessages.entries
-                .filter { (_, keys) -> key in keys }
-                .map { it.key }
-                .forEach { view -> render(view, recalled = true) }
+            boundMessages.forEach { [view, keys] ->
+                render(view, RecallManager.isMessageRecalled(keys))
+            }
         }
     }
 

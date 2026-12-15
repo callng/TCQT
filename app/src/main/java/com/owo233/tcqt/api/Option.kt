@@ -181,6 +181,7 @@ class StringOption internal constructor(
     val isPngIcon: Boolean = false,
     val isColor: Boolean = false,
     val isContactPicker: Boolean = false,
+    private val validateBackup: ((String) -> Unit)? = null,
 ) : Option<String>() {
 
     override var value: String
@@ -189,9 +190,15 @@ class StringOption internal constructor(
 
     override fun set(value: String) = TCQTSetting.setString(key, value)
 
+    internal fun readStored(): String = TCQTSetting.getRawString(key, defaultValue)
+
+    internal fun replaceStored(expected: String, value: String) =
+        TCQTSetting.replaceString(key, expected, value, defaultValue)
+
     override fun toSetting(): Setting<String> =
         StringSetting(
             key, name, defaultValue, desc, placeholder,
-            isHide = isHide, isPngIcon = isPngIcon, isColor = isColor, isContactPicker = isContactPicker
+            isHide = isHide, isPngIcon = isPngIcon, isColor = isColor, isContactPicker = isContactPicker,
+            validateBackup = validateBackup,
         )
 }

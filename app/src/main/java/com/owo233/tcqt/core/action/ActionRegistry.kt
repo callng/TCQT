@@ -2,8 +2,6 @@ package com.owo233.tcqt.core.action
 
 import android.app.Application
 import android.os.SystemClock
-import com.owo233.tcqt.core.dexkit.DexKitCache
-import com.owo233.tcqt.core.dexkit.DexKitTask
 import com.owo233.tcqt.core.env.TCQTBuild
 import com.owo233.tcqt.core.log.Log
 import com.owo233.tcqt.core.log.LogAndroid
@@ -123,7 +121,7 @@ internal object ActionRegistry {
      */
     fun buildPlan(
         proc: ActionProcess,
-        missingDexKitKeys: Set<String>? = null
+        skippedActions: Set<Class<*>>
     ): ActionPlan {
         val started = System.nanoTime()
         val instanceCount = instanceMap.size
@@ -135,22 +133,7 @@ internal object ActionRegistry {
         GeneratedActionList.DESCRIPTORS.forEach { descriptor ->
             if (!descriptor.matches(proc)) return@forEach
             val actionClass = descriptor.actionClass
-            // DexKit 依赖检查：缺失 key 的 DexKitTask 本轮跳过（等后台查找 + 重启后再装）
-            if (DexKitTask::class.java.isAssignableFrom(actionClass)) {
-                val dexKitTask = runCatching {
-                    instanceOf(actionClass) as? DexKitTask
-                }.getOrNull()
-                if (dexKitTask != null) {
-                    val taskKeys = dexKitTask.getCacheKeys()
-                    val shouldSkip = taskKeys.any { key ->
-                        (missingDexKitKeys != null && key in missingDexKitKeys) ||
-                                DexKitCache.cacheMap[key]?.isEmpty() == true
-                    }
-                    if (shouldSkip) {
-                        return@forEach
-                    }
-                }
-            }
+            if (actionClass in skippedActions) return@forEach
 
             lists.getValue(descriptor.priority).add(actionClass)
         }

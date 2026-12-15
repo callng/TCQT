@@ -20,6 +20,7 @@ internal class ChatGroupDeleteDialog(
     private val groupId: String,
 ) : CompatibleComposeDialog(context) {
     private val account = session.editingAccount()
+    private val revision = session.groupsRevision
     private val group = session.groups.first { it.id == groupId }
 
     @Composable
@@ -30,7 +31,7 @@ internal class ChatGroupDeleteDialog(
                 ActionButton(onClick = ::dismissWithAnimation, modifier = Modifier.weight(1f)) { Text("取消") }
                 ActionButton(onClick = {
                     try {
-                        session.save(session.groups.filterNot { it.id == groupId }, account)
+                        session.save(session.groups.filterNot { it.id == groupId }, account, revision)
                         dismissWithAnimation()
                     } catch (failure: Exception) {
                         error = failure.message ?: "删除失败，请重试"

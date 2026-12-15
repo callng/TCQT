@@ -43,7 +43,9 @@ internal object NewViewBarInstaller {
     private val lifecycleListeners = ViewListenerScope()
 
     private var baseBarHeight = 0
+    private var nativeBarHeight = 0
     private var baseTabWidth = 0
+    private var appliedBarHeight = 0
     private var appliedScale = 0f
     private var appliedWidthBudget = 0
     private var appliedTheme: BottomBarTheme? = null
@@ -170,6 +172,7 @@ internal object NewViewBarInstaller {
         }
 
         baseBarHeight = resolvedHeight
+        nativeBarHeight = contentHeight
         val horizontalPad = (4f * density).roundToInt().coerceAtLeast(1)
         baseTabWidth = max(1, (barWidth - horizontalPad * 2) / visibleTabs.size)
 
@@ -222,6 +225,8 @@ internal object NewViewBarInstaller {
             parent.addView(host, snapshot.originalIndex, hostParams)
             host.addView(surface, 0, FrameLayout.LayoutParams(-1, -1))
             if (liquid) {
+                tabView.outlineProvider = null
+                tabView.translationZ = 1f
                 host.addView(tabView, 1, tabParams)
                 host.addView(indicator, 2, indicatorParams)
             } else {
@@ -259,6 +264,7 @@ internal object NewViewBarInstaller {
         parentRef = WeakReference(parent)
         activityRef = WeakReference(activity)
         appliedScale = 0f
+        appliedBarHeight = 0
         installedMode = mode
         installedPosition = config.position
         layoutSyncPending = true
@@ -297,9 +303,10 @@ internal object NewViewBarInstaller {
                         surface.invalidate()
                     }
                     if (!visible) return@OnPreDrawListener true
+                    restoreBarContentHeight(host, tabView, row)
                     val scaleChanged = applyScale(current.scale, current.position)
                     applyPosition(current.position)
-                    NewViewTabContentLayout.centerTabContent(row)
+                    TabContentAligner.alignRow(row, appliedBarHeight, nativeBarHeight)
                     keepOwnBarChromeHidden(parent, tabView)
                     if (tabView.background != null || ++themeProbeCount % 20 == 1) {
                         val dark = BottomBarTheme.darkFromTabs(tabView) ?: appliedTheme!!.dark
@@ -369,7 +376,7 @@ internal object NewViewBarInstaller {
         indicatorRef.clear(); surfaceRef.clear(); parentRef.clear(); activityRef.clear()
         refreshListener = null
         hiddenChrome.clear()
-        appliedScale = 0f; appliedWidthBudget = 0; appliedTheme = null; installedMode = null; installedPosition = null
+        appliedScale = 0f; appliedWidthBudget = 0; appliedBarHeight = 0; nativeBarHeight = 0; appliedTheme = null; installedMode = null; installedPosition = null
         themeProbeCount = 0
         layoutSyncPending = false; navigationInset = 0; reinstallPosted = false
     }
@@ -411,7 +418,8 @@ internal object NewViewBarInstaller {
         tabView.layoutParams = tabLp
 
         row.setPadding(geometry.horizontalPadding, 0, geometry.horizontalPadding, 0)
-        NewViewTabContentLayout.centerTabContent(row)
+        appliedBarHeight = geometry.barHeight
+        TabContentAligner.alignRow(row, appliedBarHeight, nativeBarHeight)
         row.children.filter { !it.isGone }.forEach { child ->
             val lp = child.layoutParams ?: return@forEach
             lp.width = geometry.tabWidth
@@ -438,6 +446,29 @@ internal object NewViewBarInstaller {
         host.requestLayout()
         // Log.i("NewView 底栏几何缩放: ${FloatingBottomBarConfigStore.percent(normalized)}%")
         return true
+    }
+
+    private fun restoreBarContentHeight(
+        host: FloatingBarHostLayout,
+        tabView: ViewGroup,
+        row: ViewGroup,
+    ) {
+        var changed = false
+        if (tabView.paddingBottom > 0) {
+            tabView.setPadding(tabView.paddingLeft, tabView.paddingTop, tabView.paddingRight, 0)
+            changed = true
+        }
+        val lp = tabView.layoutParams
+        if (lp != null && appliedBarHeight > 0 && lp.height != appliedBarHeight) {
+            lp.height = appliedBarHeight
+            tabView.layoutParams = lp
+            changed = true
+        }
+        if (changed) {
+            tabView.requestLayout()
+            row.requestLayout()
+            host.requestLayout()
+        }
     }
 
     private fun applyPosition(position: FloatingBottomBarPosition) {

@@ -32,7 +32,7 @@ internal data class ConfigRestorePlan(val values: Map<String, Any>, val register
             }
             return output.toString(Charsets.UTF_8.name())
         }
-        fun decode(text: String, schema: Map<String, String>): ConfigRestorePlan {
+        fun decode(text: String, schema: Map<String, TCQTSetting.Setting<out Any>>): ConfigRestorePlan {
             require(text.length <= MAX_BYTES) { "Backup too large" }
             val root = requireNotNull(Json.parseToJsonElement(text) as? JsonObject) { "Invalid backup" }
             fun string(obj: JsonObject, key: String): String {
@@ -60,10 +60,12 @@ internal data class ConfigRestorePlan(val values: Map<String, Any>, val register
                     "STRING" -> raw
                     else -> throw IllegalArgumentException("Unknown setting type: $type")
                 }
-                val expected = schema[key] ?: continue
+                val setting = schema[key] ?: continue
+                val expected = setting.type.name
                 require(type == expected || type in setOf("INT", "INT_MULTI") && expected in setOf("INT", "INT_MULTI")) {
                     "Type mismatch: $key"
                 }
+                setting.validateBackup?.invoke(raw)
                 values[key] = value
             }
             require(items.isEmpty() || values.isNotEmpty()) { "No compatible settings in backup" }

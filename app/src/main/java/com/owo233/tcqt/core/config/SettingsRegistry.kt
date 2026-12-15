@@ -44,7 +44,14 @@ internal object SettingsRegistry {
             target[s.key] = TCQTSetting.Setting(
                 s.key,
                 type,
-                s.defaultValue
+                s.defaultValue,
+                validateBackup = when {
+                    s !is StringSetting -> null
+                    s.isContactPicker -> ContactTargetSelection::validateBackup
+                    s.isPngIcon -> PngIconCodec::validateBackup
+                    s.isColor -> { value -> require(parseHexColor(value) != null) }
+                    else -> s.validateBackup
+                },
             )
         }
     }

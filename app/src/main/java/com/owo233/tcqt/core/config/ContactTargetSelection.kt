@@ -2,6 +2,8 @@ package com.owo233.tcqt.core.config
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 
 enum class ContactTargetType(val prefix: String) {
     GROUP("g"),
@@ -178,22 +180,35 @@ data class ContactTargetSelection(
             return parseLegacyTokens(trimmed)
         }
 
-        private fun parseLegacyTokens(raw: String): ContactTargetSelection {
+        internal fun validateBackup(raw: String) {
+            val value = raw.trim()
+            if (value.isEmpty()) return
+            if (!value.startsWith("{")) {
+                require(!parseLegacyTokens(value, strict = true).isEmpty())
+                return
+            }
+            val fields = requireNotNull(json.parseToJsonElement(value) as? JsonObject)
+            require(fields.isEmpty() || "groups" in fields || "friends" in fields)
+            val selection = json.decodeFromJsonElement<ContactTargetSelection>(fields)
+            require(selection.groups.all { it.groupCode.isNotBlank() && it.groupCode.trim().all(Char::isDigit) })
+            require(selection.friends.all { it.uid.isNotBlank() && it.uin.trim().all(Char::isDigit) })
+        }
+
+        private fun parseLegacyTokens(raw: String, strict: Boolean = false): ContactTargetSelection {
             val groups = mutableListOf<SelectedGroupTarget>()
             val friends = mutableListOf<SelectedFriendTarget>()
             raw.split(',', '\n', ';').forEach { part ->
                 val token = part.trim()
                 if (token.isEmpty()) return@forEach
                 val colon = token.indexOf(':')
-                if (colon <= 0 || colon >= token.lastIndex) return@forEach
-                val prefix = token.substring(0, colon)
+                val prefix = if (colon > 0) token.substring(0, colon) else ""
                 val value = token.substring(colon + 1).trim()
-                if (value.isEmpty()) return@forEach
-                when (prefix) {
-                    ContactTargetType.GROUP.prefix -> if (value.all(Char::isDigit)) {
+                when {
+                    prefix == ContactTargetType.GROUP.prefix && value.isNotEmpty() && value.all(Char::isDigit) -> {
                         groups.add(SelectedGroupTarget(groupCode = value))
                     }
-                    ContactTargetType.FRIEND.prefix -> friends.add(SelectedFriendTarget(uid = value))
+                    prefix == ContactTargetType.FRIEND.prefix && value.isNotEmpty() -> friends.add(SelectedFriendTarget(uid = value))
+                    strict -> throw IllegalArgumentException("Invalid contact selection")
                 }
             }
             val normGroups = normalizeGroups(groups)

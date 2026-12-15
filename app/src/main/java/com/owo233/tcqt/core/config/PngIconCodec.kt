@@ -16,7 +16,7 @@ internal object PngIconCodec {
 
     fun importPng(input: InputStream): String {
         val bytes = PngIconInput.read(input)
-        val (width, height) = PngIconInput.dimensions(bytes)
+        val [width, height] = PngIconInput.dimensions(bytes)
         var sample = 1
         while (maxOf(width, height) / sample > PngIconInput.ICON_SIZE * 2) sample *= 2
         val decoded = requireNotNull(
@@ -45,14 +45,21 @@ internal object PngIconCodec {
         }
     }
 
+    private fun decode(value: String): Bitmap {
+        require(value.length <= MAX_ENCODED_LENGTH)
+        val bytes = Base64.getDecoder().decode(value)
+        val [width, height] = PngIconInput.dimensions(bytes)
+        require(width <= PngIconInput.ICON_SIZE && height <= PngIconInput.ICON_SIZE)
+        return requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+    }
+
+    fun validateBackup(value: String) {
+        if (value.isNotEmpty()) decode(value).recycle()
+    }
+
     fun decodeOrNull(value: String): Bitmap? {
         if (value.isEmpty()) return null
-        return runCatching {
-            require(value.length <= MAX_ENCODED_LENGTH)
-            val bytes = Base64.getDecoder().decode(value)
-            val (width, height) = PngIconInput.dimensions(bytes)
-            require(width <= PngIconInput.ICON_SIZE && height <= PngIconInput.ICON_SIZE)
-            requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-        }.onFailure { Log.w("Failed to decode custom PNG icon; using host icon", it) }.getOrNull()
+        return runCatching { decode(value) }
+            .onFailure { Log.w("Failed to decode custom PNG icon; using host icon", it) }.getOrNull()
     }
 }

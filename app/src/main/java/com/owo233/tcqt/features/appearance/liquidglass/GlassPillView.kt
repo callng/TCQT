@@ -40,6 +40,7 @@ internal class GlassPillView(
     backdrop: ViewGroup,
     private val density: Float,
     dark: Boolean,
+    private val ksuSpecular: Boolean = false,
 ) : View(context) {
 
     private val backdropRef = WeakReference(backdrop)
@@ -58,6 +59,9 @@ internal class GlassPillView(
 
     private var lensShader: RuntimeShader? = null
     private var highlightShader: RuntimeShader? = null
+    private var edgeStrokeShader: RuntimeShader? = null
+    private val edgeStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var gravityAngle = GravityTiltTracker.DEFAULT_ANGLE
     private var effectChain: RenderEffect? = null
     private var chainWidth = 0
     private var chainHeight = 0
@@ -87,6 +91,12 @@ internal class GlassPillView(
         runCatching {
             lensShader = RuntimeShader(GlassShaderLibrary.PILL_LENS)
             highlightShader = RuntimeShader(GlassShaderLibrary.INTERACTIVE_HIGHLIGHT)
+            if (ksuSpecular) {
+                edgeStrokeShader = RuntimeShader(GlassShaderLibrary.EDGE_STROKE_DUAL).also {
+                    edgeStrokePaint.shader = it
+                    edgeStrokePaint.blendMode = BlendMode.PLUS
+                }
+            }
         }.onFailure {
             supported = false
             Log.e("透镜着色器构建失败，降级为纯色垫", it)
@@ -120,6 +130,13 @@ internal class GlassPillView(
         blurPercent = normalized
         effectChain = null
         invalidate()
+    }
+
+    /** 更新设备重力方向角（仅双峰斜边高光使用）。 */
+    fun setGravityAngle(angleRad: Float) {
+        if (gravityAngle == angleRad) return
+        gravityAngle = angleRad
+        if (ksuSpecular) invalidate()
     }
 
     /** 更新交互辉光参数：按压进度与液滴中心横坐标。 */
@@ -180,11 +197,25 @@ internal class GlassPillView(
         val radius = h * 0.5f
         canvas.drawRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius, surfacePaint)
         drawInteractiveHighlight(canvas, w, h)
-        val half = highlightPaint.strokeWidth * 0.5f
-        canvas.drawRoundRect(
-            half, half, w - half, h - half,
-            radius - half, radius - half, highlightPaint,
-        )
+        val edgeShader = edgeStrokeShader
+        if (ksuSpecular && edgeShader != null && canvas.isHardwareAccelerated) {
+            GlassShaderLibrary.configureKsuEdgeStroke(
+                shader = edgeShader,
+                w = w.toFloat(),
+                h = h.toFloat(),
+                density = density,
+                alpha = 0.75f,
+                gravityAngleRad = gravityAngle,
+                extraDegrees = -45f,
+            )
+            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), edgeStrokePaint)
+        } else {
+            val half = highlightPaint.strokeWidth * 0.5f
+            canvas.drawRoundRect(
+                half, half, w - half, h - half,
+                radius - half, radius - half, highlightPaint,
+            )
+        }
     }
 
     /** 拖拽时跟随液滴的交互辉光：Plus 混合的白色洗刷加径向泛光。 */

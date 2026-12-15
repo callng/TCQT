@@ -9,7 +9,6 @@ import android.os.Process
 import com.owo233.tcqt.core.action.HookSteps
 import com.owo233.tcqt.core.action.StartupScheduler
 import com.owo233.tcqt.core.config.SettingsStore
-import com.owo233.tcqt.core.dexkit.DexKitCache
 import com.owo233.tcqt.core.dexkit.DexKitFinder
 import com.owo233.tcqt.core.env.HookEnv
 import com.owo233.tcqt.core.env.HostBridge
@@ -214,19 +213,16 @@ internal object ModuleLoader {
                     RuntimeValidation.install(app)
                     System.getProperties()["tcqt.module_class_loader"] = this.javaClass.classLoader
 
-                    val cacheValid = DexKitCache.initCache(HostCodeMode.identify(activeClassLoader))
-                    val missingKeys = DexKitFinder.getMissingKeys()
                     val proc = HookSteps.resolveActionProcess()
-                    // 同一补丁跨重启复用缓存；代码指纹变化由 initCache 使缓存失效。
-                    val needDexKitFind = !cacheValid || DexKitFinder.needsFind()
+                    val dexKit = DexKitFinder.prepareStartup(proc, HostCodeMode.identify(activeClassLoader))
 
                     installPipelineDecorators()
 
                     // Before 只安装 CRITICAL；After 同步装完 EARLY，再调度显式延后项。
-                    val plan = HookSteps.initStartup(app, proc, missingKeys)
+                    val plan = HookSteps.initStartup(app, proc, dexKit.skippedActions)
                     startupAfterCreate.prepare(app) {
                         StartupScheduler.schedule(
-                            app, proc, plan, needDexKitFind,
+                            app, proc, plan, dexKit.needsFind,
                             dexKitClassLoader = activeClassLoader,
                         )
                     }
@@ -286,16 +282,14 @@ internal object ModuleLoader {
         }
 
         // 始终根据正在运行的 loader 判断，不让旧模块保存的布尔值覆盖真实代码来源。
-        val cacheValid = DexKitCache.initCache(HostCodeMode.identify(HookEnv.hostClassLoader))
-        val missingKeys = DexKitFinder.getMissingKeys()
         val proc = HookSteps.resolveActionProcess()
-        val needDexKitFind = !cacheValid || DexKitFinder.needsFind()
+        val dexKit = DexKitFinder.prepareStartup(proc, HostCodeMode.identify(HookEnv.hostClassLoader))
 
         val app = state["hostApplication"] as Application
         installPipelineDecorators()
-        val plan = HookSteps.initStartup(app, proc, missingKeys)
+        val plan = HookSteps.initStartup(app, proc, dexKit.skippedActions)
         StartupScheduler.schedule(
-            app, proc, plan, needDexKitFind,
+            app, proc, plan, dexKit.needsFind,
         )
     }
 

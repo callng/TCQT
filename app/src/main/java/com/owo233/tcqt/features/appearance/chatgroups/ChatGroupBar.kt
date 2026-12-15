@@ -92,8 +92,11 @@ internal fun createChatGroupBar(
     session: ChatGroupSession,
     access: RecentChatAccess,
 ): ChatGroupBarView {
+    fun syncGroups(): Boolean = runCatching { session.syncAccount(refreshList = true) }
+        .onFailure { Toasts.error("分组读取失败，请重试") }.isSuccess
+
     lateinit var bar: ChatGroupBarView
-    bar = ChatGroupBarView(context) {
+    bar = ChatGroupBarView(context, onFocus = { syncGroups() }) {
         val account = session.editingAccount()
         val hostColors = bar.hostColors
         val colors = MiuixTheme.colorScheme
@@ -109,9 +112,11 @@ internal fun createChatGroupBar(
                 ChatGroupTabs(
                     tabs = session.tabs,
                     selected = session.selected,
-                    onSelect = session::select,
+                    onSelect = { id ->
+                        runCatching { session.select(id) }.onFailure { Toasts.error("分组切换失败，请重试") }
+                    },
                     onEdit = { id ->
-                        ChatGroupActivity.open(context, session, id)
+                        if (syncGroups()) ChatGroupActivity.open(context, session, id)
                     },
                     onDelete = { id ->
                         ChatGroupDeleteDialog(context, session, id).show()
@@ -132,7 +137,7 @@ internal fun createChatGroupBar(
 
 internal data class ChatGroupHostColors(val surface: Color, val foreground: Color)
 
-internal class ChatGroupBarView(context: Context, content: @Composable () -> Unit) :
+internal class ChatGroupBarView(context: Context, private val onFocus: () -> Unit, content: @Composable () -> Unit) :
     CompatibleComposeView(context, followHostTheme = true, content = content) {
     var hostColors by mutableStateOf<ChatGroupHostColors?>(null)
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -145,6 +150,11 @@ internal class ChatGroupBarView(context: Context, content: @Composable () -> Uni
             field = value
             parent?.requestDisallowInterceptTouchEvent(value || protectGesture)
         }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) onFocus()
+    }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
@@ -207,6 +217,10 @@ internal fun ChatGroupTabs(
     var pointerX by remember { mutableFloatStateOf(0f) }
     var grabOffset by remember { mutableFloatStateOf(0f) }
     val saveOrder by rememberUpdatedState(onReorder)
+    fun commitOrder(): Boolean = runCatching { saveOrder(displayedIds) }.onFailure {
+        displayedIds = ids
+        Toasts.error("分组排序保存失败，请重试")
+    }.isSuccess
     val notifyDragging by rememberUpdatedState(onDraggingChanged)
     DisposableEffect(reordering) {
         notifyDragging(reordering)
@@ -309,7 +323,7 @@ internal fun ChatGroupTabs(
                                 onDragEnd = {
                                     if (dragged != null) {
                                         dragged = null
-                                        if (displayedIds != ids) saveOrder(displayedIds)
+                                        if (displayedIds != ids) commitOrder()
                                     }
                                 },
                                 onDragCancel = {
@@ -345,13 +359,11 @@ internal fun ChatGroupTabs(
                                     customActions = buildList {
                                         if (index > 0) add(CustomAccessibilityAction("向前移动") {
                                             displayedIds = displayedIds.toMutableList().apply { add(index - 1, removeAt(index)) }
-                                            saveOrder(displayedIds)
-                                            true
+                                            commitOrder()
                                         })
                                         if (index < displayed.lastIndex) add(CustomAccessibilityAction("向后移动") {
                                             displayedIds = displayedIds.toMutableList().apply { add(index + 1, removeAt(index)) }
-                                            saveOrder(displayedIds)
-                                            true
+                                            commitOrder()
                                         })
                                     }
                                 },

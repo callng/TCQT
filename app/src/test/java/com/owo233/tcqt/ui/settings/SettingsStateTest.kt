@@ -1,5 +1,6 @@
 package com.owo233.tcqt.ui.settings
 
+import com.owo233.tcqt.core.config.ConfigBackupManager.Result
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -11,6 +12,41 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SettingsStateTest {
+    @Test fun `transfer runs off caller thread and applies a restore once on the caller thread`() = runBlocking {
+        val caller = Thread.currentThread()
+        val restored = Result.Restored(1, mapOf("enabled" to true))
+        val applied = mutableListOf<Map<String, Any>>()
+        val transfer = SettingsTransfer(this) { values ->
+            assertEquals(caller, Thread.currentThread())
+            applied.add(values)
+        }
+        val job = checkNotNull(transfer.start {
+            assertTrue(Thread.currentThread() !== caller)
+            restored
+        })
+        assertTrue(transfer.busy)
+        assertEquals(null, transfer.start { error("duplicate operation") })
+        job.join()
+        assertFalse(transfer.busy)
+        assertEquals(listOf(restored.settings), applied)
+        assertEquals(null, transfer.start { error("result still pending") })
+        assertEquals(restored, transfer.takeResult())
+        assertEquals(null, transfer.takeResult())
+    }
+
+    @Test fun `failed transfers and backup leave unsaved settings intact`() = runBlocking {
+        val session = SettingsEditSession()
+        session.reload(mapOf("text" to "original"))
+        session.update("text", "draft")
+        val transfer = SettingsTransfer(this, session::reload)
+        for (outcome in listOf(Result.InvalidFile, Result.BackupFailed, Result.BackedUp)) {
+            checkNotNull(transfer.start { outcome }).join()
+            assertEquals(outcome, transfer.takeResult())
+            assertEquals(1, session.changeCount)
+            assertEquals("draft", session.string("text"))
+        }
+    }
+
     @Test fun `reverting a value removes its draft`() {
         val session = SettingsEditSession()
         session.reload(mapOf("enabled" to false, "count" to 2, "name" to "old"))
