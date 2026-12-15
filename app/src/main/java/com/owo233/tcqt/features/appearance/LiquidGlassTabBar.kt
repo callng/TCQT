@@ -20,6 +20,7 @@ import com.owo233.tcqt.features.appearance.liquidglass.BottomBarImplementation
 import com.owo233.tcqt.features.appearance.liquidglass.FloatingBottomBarConfigStore
 import com.owo233.tcqt.features.appearance.liquidglass.GlassBarInstaller
 import com.owo233.tcqt.features.appearance.liquidglass.NewViewBarInstaller
+import com.owo233.tcqt.features.appearance.liquidglass.PendingBarInstall
 import com.owo233.tcqt.features.appearance.liquidglass.QQTabLocator
 import java.lang.ref.WeakReference
 
@@ -117,6 +118,11 @@ object LiquidGlassTabBar : Feature(
             } else null
             if (activity != null) {
                 themeActivity = WeakReference(activity)
+                PendingBarInstall.begin(
+                    activity.window.decorView,
+                    FloatingBottomBarConfigStore.read().implementation,
+                    keepLastFrame = true,
+                )
                 NewViewBarInstaller.restore(preserveNativeMotion = true)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassBarInstaller.restore(preserveNativeMotion = true)
             }
@@ -133,6 +139,8 @@ object LiquidGlassTabBar : Feature(
                 NewViewBarInstaller.scheduleInstall(activity)
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 GlassBarInstaller.scheduleInstall(activity)
+            } else {
+                PendingBarInstall.finish(activity.window.decorView, BottomBarImplementation.CLASSIC)
             }
         }
     }

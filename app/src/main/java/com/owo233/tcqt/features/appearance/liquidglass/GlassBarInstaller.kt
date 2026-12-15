@@ -2,7 +2,6 @@ package com.owo233.tcqt.features.appearance.liquidglass
 
 import android.app.Activity
 import android.os.Build
-import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -34,14 +33,6 @@ import kotlin.math.roundToInt
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal object GlassBarInstaller {
-
-    /** 主界面构建为异步过程，轮询兜底的次数与间隔（共约 10 秒）。 */
-    private const val MAX_INSTALL_ATTEMPTS = 40
-    private const val RETRY_DELAY_MS = 250L
-
-    /** 原生底栏的隐藏窗口期上限，超时后交还，避免闪烁变永久不可见。 */
-    private const val REVEAL_TIMEOUT_MS = 8000L
-
 
     /** KernelSU FloatingBottomBar 几何与交互基线：64dp 胶囊高 + 4dp 同心内缩（56dp 液滴）。 */
     private const val BAR_HEIGHT_DP = 64f
@@ -76,7 +67,6 @@ internal object GlassBarInstaller {
     private var dragDriver: DropletGestureDriver? = null
 
     private var lastIndex = -1
-    private var installedPosition: FloatingBottomBarPosition? = null
     private var structureSignature = 0
     private var structureRefreshPosted = false
 
@@ -102,16 +92,10 @@ internal object GlassBarInstaller {
      * 不透明色块——就是滚动到一半时糊在内容上的那块白斑。
      */
 
-    /** 页面拉伸的慢速重跑节拍；见 [maintainPageExtent]。 */
-
-    /** 最近一次非零的导航栏内边距，跨 Activity 重建保持。 */
-    private var navigationInset = 0
-
     private val pageLayout = GlassPageLayoutController({ hostRef.get() }, { pagerRef.get() }, { barHeight })
     private val listeners = ViewListenerScope()
     private var tabSnapshot: TabViewSnapshot? = null
     private val hiddenChrome = java.util.WeakHashMap<View, Int>()
-    private val stockAlpha = java.util.WeakHashMap<View, Float>()
     private var keepFailedReported = false
 
     /** 玻璃当前折射的页面容器。 */
@@ -121,72 +105,29 @@ internal object GlassBarInstaller {
     /** 主界面恢复后调度安装。 */
     fun scheduleInstall(activity: Activity) {
         val decor = activity.window.decorView
-        if (hostRef.get() == null) hideStockBarUntilInstalled(decor)
-        decor.post { tryInstall(activity, decor, 0) }
-    }
-
-    /**
-     * 在原生底栏被接管前保持其不可见，消除冷启动时原底栏的闪现。
-     *
-     * 在 pre-draw（内容上屏前最后一站）按类名匹配底栏并压低透明度；同时隐藏宿主自绘
-     * 的毛玻璃长条——它独立于底栏存在，底栏淡出期间仍会以灰条横亘屏幕底部。
-     * 超时未接管则原样交还。
-     */
-    private fun hideStockBarUntilInstalled(decor: View) {
-        decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
-            private val deadline = SystemClock.uptimeMillis() + REVEAL_TIMEOUT_MS
-            private var bar: View? = null
-
-            override fun onPreDraw(): Boolean {
-                if (bar == null || bar?.parent == null) bar = QQTabLocator.findTabView(decor)
-                val installed = bar?.parent is GlassBarHostLayout
-                val expired = SystemClock.uptimeMillis() > deadline
-                when {
-                    installed || expired -> {
-                        val current = bar
-                        if (current != null && !installed) {
-                            current.alpha = stockAlpha.remove(current) ?: 1f
-                            (current.parent as? ViewGroup)?.let { showOwnBlurLayers(it) }
-                            Log.w("玻璃药丸迟迟未接管，原生底栏已交还")
-                        }
-                        decor.viewTreeObserver.removeOnPreDrawListener(this)
-                    }
-
-                    else -> if (bar?.alpha != 0f) {
-                        bar?.let { stockAlpha.putIfAbsent(it, it.alpha); it.alpha = 0f }
-                        (bar?.parent as? ViewGroup)?.let { hideOwnBlurLayers(it) }
-                    }
-                }
-                return true
-            }
-        })
+        if (hostRef.get()?.rootView !== decor) PendingBarInstall.begin(decor, BottomBarImplementation.CLASSIC)
+        PendingBarInstall.post(decor) { tryInstall(activity, decor, 0) }
     }
 
     private fun tryInstall(activity: Activity, decor: View, attempt: Int) {
-        runCatching {
-            if (activity.isFinishing || activity.isDestroyed || FloatingBottomBarConfigStore.read().implementation != BottomBarImplementation.CLASSIC) return
+        val live = hostRef.get()
+        if (activity.isFinishing || activity.isDestroyed ||
+            FloatingBottomBarConfigStore.read().implementation != BottomBarImplementation.CLASSIC ||
+            (live != null && live.isAttachedToWindow && live.rootView === decor)
+        ) {
+            PendingBarInstall.finish(decor, BottomBarImplementation.CLASSIC)
+            return
+        }
+        if (live != null) resetState()
 
-            // 仅当药丸存活于「当前窗口」时才跳过：进程可能比被划走的界面活得久，
-            // 残留引用若被视作已安装，重启的主界面将停留在原生底栏上。
-            val live = hostRef.get()
-            if (live != null && live.isAttachedToWindow && live.rootView === decor.rootView) return
-            if (live != null) resetState()
-
-            val tabView = QQTabLocator.locateTabView(decor)
-            if (tabView != null && tabView.visibility != View.VISIBLE) {
-                decor.postDelayed({ tryInstall(activity, decor, attempt) }, RETRY_DELAY_MS)
-                return
-            }
-            if (tabView == null) {
-                if (attempt < MAX_INSTALL_ATTEMPTS) {
-                    decor.postDelayed({ tryInstall(activity, decor, attempt + 1) }, RETRY_DELAY_MS)
-                } else {
-                    Log.w("轮询 $MAX_INSTALL_ATTEMPTS 次仍未找到底栏，放弃；视图树=${QQTabLocator.describeTree(decor)}")
-                }
-                return
-            }
-            install(tabView)
-        }.onFailure { Log.e("玻璃栏安装失败", it) }
+        val tabView = PendingBarInstall.locateTabView(decor)
+        if (tabView == null || tabView.visibility != View.VISIBLE) {
+            // 小程序展开时 QQ 会隐藏底栏，等待它恢复可见，不消耗轮询次数。
+            val next = if (tabView == null) attempt + 1 else attempt
+            PendingBarInstall.post(decor, next) { tryInstall(activity, decor, next) }
+            return
+        }
+        install(tabView)
     }
 
     /** 丢弃上一个界面的残留引用，保证重建后重新安装。 */
@@ -219,7 +160,6 @@ internal object GlassBarInstaller {
         barHeight = 0
         nativeBarHeight = 0
         lastIndex = -1
-        installedPosition = null
         dropletBaseY = 0f
         dropletGeometryKey = 0
         dropletLogged = false
@@ -230,8 +170,9 @@ internal object GlassBarInstaller {
 
     private fun install(tabView: ViewGroup) {
         if (tabView.visibility != View.VISIBLE) return
+        PendingBarInstall.finish(tabView.rootView, BottomBarImplementation.CLASSIC)
         val parent = tabView.parent as? ViewGroup ?: return
-        if (parent is GlassBarHostLayout) return
+        if (parent is FloatingBarTouchLayout) return
 
         val backdrop = TabViewOperations.findBackdrop(parent, tabView) ?: run {
             Log.w("未找到可折射的背景兄弟容器，放弃安装")
@@ -244,10 +185,6 @@ internal object GlassBarInstaller {
 
         val context = tabView.context
         val density = context.resources.displayMetrics.density
-        val initialInset = currentNavInset(tabView)
-        val floatOffset = floatingOffset(FloatingBottomBarConfigStore.read().position, initialInset, density)
-
-        // 导航栏内边距须在底栏尚处原位时读取：摘出后的视图不再上报任何内边距。
         val navigationReserve = tabView.paddingBottom
         val tabRow = QQTabLocator.findTabRow(tabView)
         val nativeContentHeight = contentBarHeight(tabRow, tabView.height - navigationReserve)
@@ -260,12 +197,12 @@ internal object GlassBarInstaller {
         host.setupShadow(host.isDarkTheme)
         val shadowPad = host.shadowPad
 
-        val geometry = TabViewSnapshot(tabView, stockAlpha.remove(tabView) ?: tabView.alpha)
+        val geometry = TabViewSnapshot(tabView)
         val hostParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, resolvedHeight + shadowPad * 2,
         ).apply {
             gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL
-            bottomMargin = floatOffset - shadowPad
+            bottomMargin = host.initialBottomMargin(tabView, FloatingBottomBarConfigStore.read().position)
         }
         val tabParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -323,15 +260,6 @@ internal object GlassBarInstaller {
             TabViewOperations.stripBarBackgrounds(tabView)
             TabViewOperations.disableTabWidgetStrips(tabView)
         }.onFailure { Log.e("清理原生底栏装饰失败", it) }
-
-        // 宿主自身已按边到边布局，导航栏内边距无条件计入锚点。
-        val inset = max(rememberNavigationInset(parent), navigationReserve)
-        navigationInset = inset
-        val config = FloatingBottomBarConfigStore.read()
-        installedPosition = config.position
-        hostParams.bottomMargin = floatingOffset(config.position, inset, density) - shadowPad + inset
-        host.layoutParams = hostParams
-        host.post { syncHostBottomInset(host, navigationInset) }
 
         TabViewOperations.unclipAncestors(parent)
         attachRenderer(host, backdrop, density)
@@ -472,7 +400,8 @@ internal object GlassBarInstaller {
     private fun installSelectionWatcher(host: GlassBarHostLayout) {
         listeners.preDraw(host) {
             if (host !== hostRef.get() || !host.isAttachedToWindow) return@preDraw true
-            if (FloatingBottomBarConfigStore.read().implementation != BottomBarImplementation.CLASSIC) {
+            val config = FloatingBottomBarConfigStore.read()
+            if (config.implementation != BottomBarImplementation.CLASSIC) {
                 restore()
                 return@preDraw true
             }
@@ -485,7 +414,7 @@ internal object GlassBarInstaller {
             runCatching {
                 followBarOffset(host)
                 if (host.visibility != View.VISIBLE) return@preDraw true
-                syncPositionIfNeeded(host)
+                host.syncPosition(config.position)
                 restoreBarContentHeight(host)
                 if (scheduleStructureRefreshIfNeeded(host)) return@preDraw true
                 // 逐帧保持诚实：宿主会在自己的布局回合里撤销一部分页面手术——滚动容器的
@@ -517,11 +446,15 @@ internal object GlassBarInstaller {
         }
         if (host?.parent == null || tabView.parent !== host) {
             if (tabView is ViewGroup && tabView.parent != null) {
-                tabView.post {
-                    runCatching {
-                        install(tabView)
-                        syncDropletSize(resolveTabSlot(index))
-                    }.onFailure { Log.e("由切页钩子触发安装失败", it) }
+                val decor = tabView.rootView
+                PendingBarInstall.post(decor) {
+                    if (tabView.rootView !== decor) return@post
+                    if (FloatingBottomBarConfigStore.read().implementation != BottomBarImplementation.CLASSIC) {
+                        PendingBarInstall.finish(decor, BottomBarImplementation.CLASSIC)
+                        return@post
+                    }
+                    install(tabView)
+                    syncDropletSize(resolveTabSlot(index))
                 }
             }
             return
@@ -815,14 +748,6 @@ internal object GlassBarInstaller {
         }
     }
 
-    private fun showOwnBlurLayers(parent: ViewGroup) {
-        for (child in parent.children) {
-            if (child.isGone && QQTabLocator.isBlurWrapper(child)) {
-                child.visibility = hiddenChrome.remove(child) ?: View.VISIBLE
-            }
-        }
-    }
-
     /**
      * 隐藏底栏顶部的发丝线。
      *
@@ -845,55 +770,4 @@ internal object GlassBarInstaller {
         }
     }
 
-    /** 关闭 TabWidget 自绘的分隔条：它们绘制于 dispatchDraw，清背景无法触及。 */
-
-    // ---- 导航栏锚点 ----
-
-    /** 读取根窗口的导航栏底部内边距。 */
-    private fun currentNavInset(anchor: View): Int = runCatching {
-        anchor.rootWindowInsets?.getInsetsIgnoringVisibility(
-            android.view.WindowInsets.Type.navigationBars()
-        )?.bottom ?: 0
-    }.getOrDefault(0)
-
-    /** 缓存最近一次非零的导航栏内边距，读取返回缓存后的有效值。 */
-    private fun rememberNavigationInset(anchor: View): Int {
-        val inset = currentNavInset(anchor)
-        if (inset > 0) navigationInset = inset
-        return if (inset > 0) inset else navigationInset
-    }
-
-    /** 导航栏内边距或位置配置变化后刷新药丸的底部锚点。 */
-    private fun syncPositionIfNeeded(host: GlassBarHostLayout) {
-        val anchor = tabViewRef.get() ?: host
-        val inset = rememberNavigationInset(anchor)
-        val position = FloatingBottomBarConfigStore.read().position
-        val lp = host.layoutParams as? FrameLayout.LayoutParams ?: return
-        val density = host.resources.displayMetrics.density
-        val desired = floatingOffset(position, inset, density) - host.shadowPad + max(0, inset)
-        if (lp.bottomMargin == desired && installedPosition == position) return
-        lp.bottomMargin = desired
-        host.layoutParams = lp
-        installedPosition = position
-        host.requestLayout()
-    }
-
-    /** 导航栏内边距变化后刷新药丸的底部锚点。 */
-    private fun syncHostBottomInset(host: GlassBarHostLayout, inset: Int) {
-        val lp = host.layoutParams as? FrameLayout.LayoutParams ?: return
-        val density = host.resources.displayMetrics.density
-        val position = FloatingBottomBarConfigStore.read().position
-        val desired = floatingOffset(position, inset, density) - host.shadowPad + max(0, inset)
-        if (lp.bottomMargin == desired) return
-        lp.bottomMargin = desired
-        installedPosition = position
-        host.layoutParams = lp
-        Log.i("药丸底部锚点已刷新: inset=$inset margin=$desired")
-    }
-
-    private fun floatingOffset(
-        position: FloatingBottomBarPosition,
-        inset: Int,
-        density: Float,
-    ): Int = (position.offsetDp(inset != 0) * density).roundToInt()
 }

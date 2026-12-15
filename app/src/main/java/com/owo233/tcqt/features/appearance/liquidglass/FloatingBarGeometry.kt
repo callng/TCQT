@@ -3,6 +3,17 @@ package com.owo233.tcqt.features.appearance.liquidglass
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** 间距和底栏基准尺寸共用安装时的密度，随底栏重建而更新。 */
+internal class FloatingBarAnchor(val density: Float) {
+    private var inset = 0
+
+    fun margin(position: FloatingBottomBarPosition, shadow: Int, reportedInset: Int?): Int {
+        // 只有窗口信息暂不可用时才沿用上次的值，0 表示已无底部留白。
+        if (reportedInset != null) inset = reportedInset
+        return inset + (position.offsetDp(inset > 0) * density).roundToInt() - shadow
+    }
+}
+
 /** Logical dimensions shared by the runtime bar and the settings preview. */
 internal data class FloatingBarGeometry(
     val totalWidth: Int,

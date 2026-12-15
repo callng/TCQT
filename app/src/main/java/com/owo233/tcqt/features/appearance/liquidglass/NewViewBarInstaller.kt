@@ -22,8 +22,6 @@ import kotlin.math.roundToInt
  * listeners; this class only changes its parent, geometry and visual layers.
  */
 internal object NewViewBarInstaller {
-    private const val MAX_INSTALL_ATTEMPTS = 40
-    private const val RETRY_DELAY_MS = 250L
     private const val BASE_SHADOW_DP = 14f
     private const val BAR_HEIGHT_DP = 64f
 
@@ -51,9 +49,6 @@ internal object NewViewBarInstaller {
     private var appliedTheme: BottomBarTheme? = null
     private var themeProbeCount = 0
     private var installedMode: FloatingBottomBarMode? = null
-    private var installedPosition: FloatingBottomBarPosition? = null
-    /** Captured before the native TabView is detached; detached views often report zero insets. */
-    private var navigationInset = 0
     private var reinstallPosted = false
     /** A geometry change needs one post-layout snap before normal animations resume. */
     private var layoutSyncPending = false
@@ -76,7 +71,8 @@ internal object NewViewBarInstaller {
 
     fun scheduleInstall(activity: Activity) {
         val decor = activity.window.decorView
-        decor.post { reconcile(activity, decor, 0) }
+        if (hostRef.get()?.rootView !== decor) PendingBarInstall.begin(decor, BottomBarImplementation.NEW_VIEW)
+        PendingBarInstall.post(decor) { reconcile(activity, decor, 0) }
     }
 
     fun onTabChanged(tabView: View, index: Int) {
@@ -96,59 +92,48 @@ internal object NewViewBarInstaller {
 
     private fun scheduleInstallFromView(tabView: ViewGroup) {
         val activity = TabViewOperations.activityOf(tabView) ?: return
+        if (FloatingBottomBarConfigStore.read().implementation != BottomBarImplementation.NEW_VIEW) return
         scheduleInstall(activity)
     }
 
     private fun reconcile(activity: Activity, decor: View, attempt: Int) {
         val config = FloatingBottomBarConfigStore.read()
         if (config.implementation != BottomBarImplementation.NEW_VIEW || activity.isFinishing || activity.isDestroyed) {
-            if (hostRef.get() != null) restore()
+            PendingBarInstall.finish(decor, BottomBarImplementation.NEW_VIEW)
+            if (activityRef.get() === activity) restore()
             return
         }
 
         val live = hostRef.get()
         if (live != null && live.isAttachedToWindow && live.rootView === decor.rootView) {
+            PendingBarInstall.finish(decor, BottomBarImplementation.NEW_VIEW)
             if (installedMode != config.mode) {
                 restore()
             } else {
-                applyScale(config.scale, config.position)
-                applyPosition(config.position)
+                applyScale(config.scale)
+                live.syncPosition(config.position)
                 return
             }
         } else if (live != null) {
             restore()
         }
 
-        val tabView = QQTabLocator.locateTabView(decor)
-        if (tabView != null && tabView.visibility != View.VISIBLE) {
-            // An open mini-app desktop is not an installation failure. Wait for QQ to reveal the tabs.
-            decor.postDelayed({ reconcile(activity, decor, attempt) }, RETRY_DELAY_MS)
-            return
-        }
-        if (tabView == null || tabView.parent !is ViewGroup) {
-            if (attempt < MAX_INSTALL_ATTEMPTS) {
-                decor.postDelayed({ reconcile(activity, decor, attempt + 1) }, RETRY_DELAY_MS)
-            } else {
-                Log.w("NewView 轮询 $MAX_INSTALL_ATTEMPTS 次仍未找到可替换底栏")
-            }
+        val tabView = PendingBarInstall.locateTabView(decor)
+        val hidden = tabView != null && tabView.visibility != View.VISIBLE
+        if (tabView != null && !hidden && install(activity, tabView)) {
+            applyScale(config.scale)
+            hostRef.get()?.syncPosition(config.position)
             return
         }
 
-        if (!install(activity, tabView)) {
-            if (attempt < MAX_INSTALL_ATTEMPTS) {
-                decor.postDelayed({ reconcile(activity, decor, attempt + 1) }, RETRY_DELAY_MS)
-            } else {
-                // Log.w("NewView 底栏安装条件未满足，放弃本次安装")
-            }
-            return
-        }
-        applyScale(config.scale, config.position)
+        // An open mini-app desktop is not an installation failure. Wait for QQ to reveal the tabs.
+        val next = if (hidden) attempt else attempt + 1
+        PendingBarInstall.post(decor, next) { reconcile(activity, decor, next) }
     }
 
     private fun install(activity: Activity, tabView: ViewGroup): Boolean {
-        if (tabView.visibility != View.VISIBLE) return false
         val parent = tabView.parent as? ViewGroup ?: return false
-        if (parent is FloatingBarHostLayout || parent is GlassBarHostLayout) return false
+        if (parent is FloatingBarTouchLayout) return false
         val row = QQTabLocator.findTabRow(tabView) ?: return false
         val backdrop = TabViewOperations.findBackdrop(parent, tabView) ?: return false
         val visibleTabs = row.children.filter { !it.isGone }.toList()
@@ -158,10 +143,10 @@ internal object NewViewBarInstaller {
         val density = context.resources.displayMetrics.density
         val targetHeight = (BAR_HEIGHT_DP * density).roundToInt()
         val navigationReserve = tabView.paddingBottom
-        navigationInset = max(currentNavigationInset(tabView), navigationReserve)
         val contentHeight = NewViewTabContentLayout.contentBarHeight(row, tabView.height - navigationReserve)
         val resolvedHeight = max(targetHeight, contentHeight)
 
+        PendingBarInstall.finish(tabView.rootView, BottomBarImplementation.NEW_VIEW)
         val snapshot = TabViewSnapshot(tabView)
         if (snapshot.originalIndex < 0) return false
         tabSnapshot = snapshot
@@ -179,7 +164,7 @@ internal object NewViewBarInstaller {
         val host = FloatingBarHostLayout(context)
         val theme = BottomBarTheme.fromNative(tabView)
         host.setDarkTheme(theme.dark)
-        host.setupShadow()
+        host.shadowPadding = (BASE_SHADOW_DP * density).roundToInt()
         appliedTheme = theme
         val config = FloatingBottomBarConfigStore.read()
         val mode = config.mode
@@ -202,11 +187,9 @@ internal object NewViewBarInstaller {
             FloatingBarIndicatorView(context).apply { setTheme(theme) }
         }
         val shadow = host.shadowPadding
-        val inset = effectiveNavigationInset(tabView)
-        val floatOffset = floatingOffset(config.position, inset, density)
         val hostParams = FrameLayout.LayoutParams(barWidth + shadow * 2, resolvedHeight + shadow * 2).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            bottomMargin = floatOffset - shadow + inset
+            bottomMargin = host.initialBottomMargin(tabView, config.position)
         }
         val tabParams = FrameLayout.LayoutParams(barWidth, resolvedHeight).apply {
             gravity = Gravity.TOP or Gravity.FILL_HORIZONTAL
@@ -266,7 +249,6 @@ internal object NewViewBarInstaller {
         appliedScale = 0f
         appliedBarHeight = 0
         installedMode = mode
-        installedPosition = config.position
         layoutSyncPending = true
         QQTabLocator.tryHookPager(backdrop)
         val initial = QQTabLocator.currentIndex(tabView).coerceAtLeast(0)
@@ -292,7 +274,7 @@ internal object NewViewBarInstaller {
                         reinstallPosted = true
                         host.post {
                             reinstallPosted = false
-                            reconcile(activity, activity.window.decorView, 0)
+                            if (hostRef.get() === host) reconcile(activity, activity.window.decorView, 0)
                         }
                     }
                 }
@@ -303,9 +285,12 @@ internal object NewViewBarInstaller {
                         surface.invalidate()
                     }
                     if (!visible) return@OnPreDrawListener true
-                    restoreBarContentHeight(host, tabView, row)
-                    val scaleChanged = applyScale(current.scale, current.position)
-                    applyPosition(current.position)
+                    val scaleChanged = applyScale(current.scale)
+                    host.syncPosition(current.position)
+                    if (!scaleChanged && restoreBarContentHeight(host, tabView, row)) {
+                        layoutSyncPending = true
+                        return@OnPreDrawListener true
+                    }
                     TabContentAligner.alignRow(row, appliedBarHeight, nativeBarHeight)
                     keepOwnBarChromeHidden(parent, tabView)
                     if (tabView.background != null || ++themeProbeCount % 20 == 1) {
@@ -376,9 +361,9 @@ internal object NewViewBarInstaller {
         indicatorRef.clear(); surfaceRef.clear(); parentRef.clear(); activityRef.clear()
         refreshListener = null
         hiddenChrome.clear()
-        appliedScale = 0f; appliedWidthBudget = 0; appliedBarHeight = 0; nativeBarHeight = 0; appliedTheme = null; installedMode = null; installedPosition = null
+        appliedScale = 0f; appliedWidthBudget = 0; appliedBarHeight = 0; nativeBarHeight = 0; appliedTheme = null; installedMode = null
         themeProbeCount = 0
-        layoutSyncPending = false; navigationInset = 0; reinstallPosted = false
+        layoutSyncPending = false; reinstallPosted = false
     }
 
     private fun restoreViews(tabView: ViewGroup, parent: ViewGroup) {
@@ -387,12 +372,12 @@ internal object NewViewBarInstaller {
         tabSnapshot = null
     }
 
-    private fun applyScale(scale: Float, position: FloatingBottomBarPosition): Boolean {
+    private fun applyScale(scale: Float): Boolean {
         val host = hostRef.get() ?: return false
         val tabView = tabViewRef.get() ?: return false
         val row = tabRowRef.get() ?: return false
         val normalized = scale.coerceIn(0.8f, 1.2f)
-        val density = host.resources.displayMetrics.density
+        val density = host.barAnchor.density
         val windowWidth = host.rootView.width.takeIf { it > 0 } ?: host.resources.displayMetrics.widthPixels
         val widthBudget = (windowWidth - (24f * density).roundToInt()).coerceAtLeast(1)
         if (abs(appliedScale - normalized) < 0.001f && appliedWidthBudget == widthBudget) return false
@@ -405,12 +390,10 @@ internal object NewViewBarInstaller {
             scale = normalized,
             maximumWidth = widthBudget,
         )
-        host.setGeometryScale(normalized)
         val hostLp = host.layoutParams as? FrameLayout.LayoutParams ?: return false
+        host.shadowPadding = geometry.shadowPadding
         hostLp.width = geometry.totalWidth + geometry.shadowPadding * 2
         hostLp.height = geometry.barHeight + geometry.shadowPadding * 2
-        val inset = effectiveNavigationInset(tabView)
-        hostLp.bottomMargin = floatingOffset(position, inset, density) - geometry.shadowPadding + inset
         host.layoutParams = hostLp
         val tabLp = tabView.layoutParams as? FrameLayout.LayoutParams ?: return false
         tabLp.width = geometry.totalWidth
@@ -452,7 +435,7 @@ internal object NewViewBarInstaller {
         host: FloatingBarHostLayout,
         tabView: ViewGroup,
         row: ViewGroup,
-    ) {
+    ): Boolean {
         var changed = false
         if (tabView.paddingBottom > 0) {
             tabView.setPadding(tabView.paddingLeft, tabView.paddingTop, tabView.paddingRight, 0)
@@ -464,24 +447,21 @@ internal object NewViewBarInstaller {
             tabView.layoutParams = lp
             changed = true
         }
+        // QQTabLayout can resize its strip independently when leaving a floating window.
+        if (row.parent === tabView && appliedBarHeight > 0 && row.height != appliedBarHeight) {
+            val rowLp = row.layoutParams
+            if (rowLp.height != appliedBarHeight) {
+                rowLp.height = appliedBarHeight
+                row.layoutParams = rowLp
+                changed = true
+            }
+        }
         if (changed) {
             tabView.requestLayout()
             row.requestLayout()
             host.requestLayout()
         }
-    }
-
-    private fun applyPosition(position: FloatingBottomBarPosition) {
-        val host = hostRef.get() ?: return
-        val tabView = tabViewRef.get() ?: return
-        val lp = host.layoutParams as? FrameLayout.LayoutParams ?: return
-        val inset = effectiveNavigationInset(tabView)
-        val desired = floatingOffset(position, inset, host.resources.displayMetrics.density) - host.shadowPadding + inset
-        if (lp.bottomMargin == desired && installedPosition == position) return
-        lp.bottomMargin = desired
-        host.layoutParams = lp
-        installedPosition = position
-        host.requestLayout()
+        return changed
     }
 
     private fun hideOwnBarChrome(parent: ViewGroup, tabView: View) {
@@ -502,20 +482,4 @@ internal object NewViewBarInstaller {
         hideOwnBarChrome(parent, tabView)
         hiddenChrome.keys.forEach { if (it.visibility != View.GONE) it.visibility = View.GONE }
     }
-
-
-    private fun currentNavigationInset(anchor: View): Int = runCatching {
-        androidx.core.view.ViewCompat.getRootWindowInsets(anchor)
-            ?.getInsetsIgnoringVisibility(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
-    }.getOrDefault(0)
-
-    private fun effectiveNavigationInset(anchor: View): Int {
-        val live = currentNavigationInset(anchor)
-        if (live > 0) navigationInset = live
-        return max(live, navigationInset)
-    }
-
-    private fun floatingOffset(position: FloatingBottomBarPosition, inset: Int, density: Float): Int =
-        (position.offsetDp(inset != 0) * density).roundToInt()
-
 }

@@ -12,6 +12,7 @@
     <item name="tcqt_tag_extend" type="id" />
     <item name="tcqt_tag_icon_translation" type="id" />
     <item name="tcqt_tag_content_translation" type="id" />
+    <item name="tcqt_tag_pending_bar" type="id" />
     <item name="tcqt_tag_page_extend_retry" type="id" />
     <item name="tcqt_tag_pinned_search" type="id" />
     <item name="tcqt_tag_chat_group_header" type="id" />

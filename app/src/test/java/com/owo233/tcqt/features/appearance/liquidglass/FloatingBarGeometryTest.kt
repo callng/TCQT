@@ -6,6 +6,26 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class FloatingBarGeometryTest {
+    @Test fun bottomMarginClearsTheWindowInsetOnReturnToFullscreen() {
+        val anchor = FloatingBarAnchor(3.125f)
+        val position = FloatingBottomBarPosition.BOTTOM
+        assertEquals(38 - 44, anchor.margin(position, 44, 0))
+        assertEquals(64 + 25 - 44, anchor.margin(position, 44, 64))
+        assertEquals(64 + 25 - 44, anchor.margin(position, 44, null))
+        assertEquals(38 - 44, anchor.margin(position, 44, 0))
+        assertEquals(38 - 44, anchor.margin(position, 44, null))
+    }
+
+    @Test fun positionAndShadowChangesPreserveTheConfiguredGap() {
+        val anchor = FloatingBarAnchor(4f)
+        val moderate = FloatingBottomBarPosition.MODERATE
+        assertEquals(112 - 56, anchor.margin(moderate, 56, 0))
+        assertEquals(64 + 48 - 56, anchor.margin(moderate, 56, 64))
+        assertEquals(64 + 32 - 56, anchor.margin(FloatingBottomBarPosition.BOTTOM, 56, null))
+        assertEquals(64 + 48 - 42, anchor.margin(moderate, 42, null))
+        assertEquals(112 - 56, FloatingBarAnchor(4f).margin(moderate, 56, null))
+    }
+
     @Test fun pressExcludesShadowAndTransparentCorners() {
         assertFalse(FloatingBarGeometry.containsPill(250f, -11f, 400, 64))
         assertFalse(FloatingBarGeometry.containsPill(250f, 65f, 400, 64))
