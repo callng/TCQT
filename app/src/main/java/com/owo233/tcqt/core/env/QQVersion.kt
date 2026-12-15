@@ -207,6 +207,17 @@ internal object QQVersion {
     const val QQ_9_3_25: Long = 15220
     const val QQ_9_3_30: Long = 15390
     const val QQ_9_3_35_BETA_39695: Long = 15518
+    const val QQ_9_3_35: Long = 15560
     const val QQ_9_3_50_BETA_40120: Long = 15688
+    const val QQ_9_3_50: Long = 15730
+    const val QQ_9_3_55: Long = 15900
+    const val QQ_9_3_60: Long = 16070
+    const val QQ_9_3_65: Long = 16240
     const val QQ_9_3_70: Long = 16410
+    const val QQ_9_3_75: Long = 16580
+    const val QQ_9_3_80: Long = 16750
+    const val QQ_9_3_85: Long = 16920
+    const val QQ_9_3_90: Long = 17090
+    const val QQ_9_3_95: Long = 17260
+    const val QQ_9_5_0_BETA_44370: Long = 17388
 }
