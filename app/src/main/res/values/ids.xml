@@ -15,4 +15,5 @@
     <item name="tcqt_tag_page_extend_retry" type="id" />
     <item name="tcqt_tag_pinned_search" type="id" />
     <item name="tcqt_tag_chat_group_header" type="id" />
+    <item name="tcqt_tag_setting_search_history" type="id" />
 </resources>

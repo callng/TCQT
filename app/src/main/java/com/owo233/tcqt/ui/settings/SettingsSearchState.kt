@@ -23,7 +23,7 @@ internal class SettingsSearchState(
             val encoded = readHistory()
             val values = if (encoded.isBlank()) emptyList() else Json.decodeFromString<List<String>>(encoded)
             history.clear()
-            history.addAll(values.filter(String::isNotBlank).distinct().take(10))
+            history.addAll(values.filter(String::isNotBlank).distinct().take(MAX_HISTORY_SIZE))
         }.onFailure(failure)
     }
     fun enter() { active = true }
@@ -35,13 +35,17 @@ internal class SettingsSearchState(
         if (word.isEmpty()) return
         history.remove(word)
         history.add(0, word)
-        while (history.size > 10) history.removeAt(history.lastIndex)
+        while (history.size > MAX_HISTORY_SIZE) history.removeAt(history.lastIndex)
         persist()
     }
     fun commitQueries() { editedQueries.forEach(::add); editedQueries.clear() }
     fun reset() { history.clear(); editedQueries.clear() }
     fun clear() { reset(); persist() }
     private fun persist() { runCatching { writeHistory(Json.encodeToString(history.toList())) }.onFailure(failure) }
+
+    companion object {
+        internal const val MAX_HISTORY_SIZE = 30
+    }
 }
 
 /** Matching uses the original text, preserving Unicode offsets for the UI highlighter. */

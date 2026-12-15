@@ -90,10 +90,10 @@ class SettingsStateTest {
         assertTrue(state.history.isEmpty())
         state.commitQueries()
         assertEquals(listOf("draft"), state.history.toList())
-        repeat(20) { state.add("word$it") }
-        state.add(" word19 ")
-        assertEquals(10, state.history.size)
-        assertEquals("word19", state.history.first())
+        repeat(40) { state.add("word$it") }
+        state.add(" word39 ")
+        assertEquals(SettingsSearchState.MAX_HISTORY_SIZE, state.history.size)
+        assertEquals("word39", state.history.first())
         state.exit()
         assertEquals("", state.query)
         assertFalse(state.active)
