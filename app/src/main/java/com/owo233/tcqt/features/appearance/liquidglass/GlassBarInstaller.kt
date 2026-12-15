@@ -120,14 +120,21 @@ internal object GlassBarInstaller {
         }
         if (live != null) resetState()
 
-        val tabView = PendingBarInstall.locateTabView(decor)
-        if (tabView == null || tabView.visibility != View.VISIBLE) {
-            // 小程序展开时 QQ 会隐藏底栏，等待它恢复可见，不消耗轮询次数。
-            val next = if (tabView == null) attempt + 1 else attempt
+        fun retry(next: Int) {
             PendingBarInstall.post(decor, next) { tryInstall(activity, decor, next) }
+        }
+
+        val tabView = PendingBarInstall.locateTabView(decor) ?: return retry(attempt + 1)
+        // 小程序展开时底栏不可见，不消耗轮询次数。
+        if (tabView.visibility != View.VISIBLE) return retry(attempt)
+        val parent = tabView.parent as? ViewGroup ?: return retry(attempt + 1)
+        if (parent is FloatingBarTouchLayout) {
+            PendingBarInstall.finish(decor, BottomBarImplementation.CLASSIC)
             return
         }
-        install(tabView)
+        // 背景可能比底栏晚完成布局，等待期间保留原生栏的临时隐藏。
+        val backdrop = TabViewOperations.findBackdrop(parent, tabView) ?: return retry(attempt + 1)
+        install(tabView, parent, backdrop)
     }
 
     /** 丢弃上一个界面的残留引用，保证重建后重新安装。 */
@@ -168,17 +175,7 @@ internal object GlassBarInstaller {
 
     // ---- 安装主体 ----
 
-    private fun install(tabView: ViewGroup) {
-        if (tabView.visibility != View.VISIBLE) return
-        PendingBarInstall.finish(tabView.rootView, BottomBarImplementation.CLASSIC)
-        val parent = tabView.parent as? ViewGroup ?: return
-        if (parent is FloatingBarTouchLayout) return
-
-        val backdrop = TabViewOperations.findBackdrop(parent, tabView) ?: run {
-            Log.w("未找到可折射的背景兄弟容器，放弃安装")
-            return
-        }
-
+    private fun install(tabView: ViewGroup, parent: ViewGroup, backdrop: ViewGroup) {
         val index = parent.indexOfChild(tabView)
         if (index < 0) return
         val originalParams = tabView.layoutParams
@@ -197,6 +194,7 @@ internal object GlassBarInstaller {
         host.setupShadow(host.isDarkTheme)
         val shadowPad = host.shadowPad
 
+        PendingBarInstall.finish(tabView.rootView, BottomBarImplementation.CLASSIC)
         val geometry = TabViewSnapshot(tabView)
         val hostParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, resolvedHeight + shadowPad * 2,
@@ -439,29 +437,13 @@ internal object GlassBarInstaller {
 
     /** 底栏切换方法每次调用时回调：既是普通切页的液滴驱动，也是本进程首次（或界面重建后）的安装触发点。 */
     fun onTabChanged(tabView: View, index: Int) {
-        var host = hostRef.get()
-        if (host != null && !host.isAttachedToWindow) {
-            resetState()
-            host = null
-        }
-        if (host?.parent == null || tabView.parent !== host) {
-            if (tabView is ViewGroup && tabView.parent != null) {
-                val decor = tabView.rootView
-                PendingBarInstall.post(decor) {
-                    if (tabView.rootView !== decor) return@post
-                    if (FloatingBottomBarConfigStore.read().implementation != BottomBarImplementation.CLASSIC) {
-                        PendingBarInstall.finish(decor, BottomBarImplementation.CLASSIC)
-                        return@post
-                    }
-                    install(tabView)
-                    syncDropletSize(resolveTabSlot(index))
-                }
-            }
+        val host = hostRef.get()
+        if (host == null || !host.isAttachedToWindow || tabView.parent !== host) {
+            TabViewOperations.activityOf(tabView)?.let { scheduleInstall(it) }
             return
         }
-        val installedHost = host
-        installedHost.post {
-            if (scheduleStructureRefreshIfNeeded(installedHost)) return@post
+        host.post {
+            if (scheduleStructureRefreshIfNeeded(host)) return@post
             val slot = resolveTabSlot(index)
             if (slot < 0) return@post
             syncDropletSize(slot)
