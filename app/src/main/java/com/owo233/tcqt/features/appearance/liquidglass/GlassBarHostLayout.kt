@@ -67,6 +67,7 @@ internal class GlassBarHostLayout(
 
     private var probeActive = false
     private var preDrawListener: ViewTreeObserver.OnPreDrawListener? = null
+    private var preDrawObserver: ViewTreeObserver? = null
     private val gravityTracker = GravityTiltTracker(context) { angle ->
         renderer?.onGravityAngle(angle)
     }
@@ -186,15 +187,19 @@ internal class GlassBarHostLayout(
             if (isAttachedToWindow) refreshThemeIfDue()
             true
         }
+        val observer = sampleRoot.viewTreeObserver
+        observer.addOnPreDrawListener(listener)
+        preDrawObserver = observer
         preDrawListener = listener
-        sampleRoot.viewTreeObserver.addOnPreDrawListener(listener)
     }
 
     private fun detachPreDrawProbe() {
         preDrawListener?.let { listener ->
-            runCatching { sampleRoot.viewTreeObserver.removeOnPreDrawListener(listener) }
+            // sampleRoot 可能先于底栏 detach，使用注册时的 observer 注销。
+            preDrawObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(listener)
         }
         preDrawListener = null
+        preDrawObserver = null
     }
 
     private fun syncGravityTracker(visible: Boolean = isShown && windowVisibility == View.VISIBLE) {
