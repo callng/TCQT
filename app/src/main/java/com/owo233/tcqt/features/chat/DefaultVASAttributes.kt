@@ -32,6 +32,17 @@ object DefaultVASAttributes : Feature(
     )
 
     override fun install() {
+        "com.tencent.qqnt.aio.api.impl.AIOVasAvatarPendantExtApiImpl".toClass.findMethod {
+            name = "getOptionVasPendantData"
+            paramTypes(AIOMsgItem::class.java)
+        }.hookBefore { param ->
+            if (options.isFlagEnabled(2)) return@hookBefore
+            val msgRecord = (param.args[0] as AIOMsgItem).msgRecord
+            if (msgRecord.senderUin.toString() != QQInterfaces.currentUin) {
+                param.result = null
+            }
+        }
+
         AIOMsgItem::class.java.findMethod {
             name = "getMsgRecord"
             paramCount = 0
