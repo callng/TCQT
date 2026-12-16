@@ -48,7 +48,7 @@
 | 阅读进度   | `UnreadMsgIntent.MsgListScrollEvent`、上述 VM 的私有 MsgIntent 分发方法          | 读取构造参数中的底部可见消息，跟踪当前会话的新消息                                 |
 | 阅读返回   | `MsgNavigationEvent.NavigateBySeqEvent`、runtime 的 route 分发接口               | 加载阅读返回点，使用同一定位策略还原视口；沿实际返回类型兼容混淆后的路由 getter    |
 
-首屏预加载、定位策略、Contact 转换和气泡计数通过四个 DexKit 查询定位；在此 APK 中均只有一个匹配。其余方法沿实际类型按签名读取，不硬编码混淆方法名。气泡计数的两个 long 字段分别保存当前值和上次发布值，更新时同时同步，确保原生点击判断与显示一致。
+首屏预加载、定位策略、Contact 转换、气泡计数和导航加载结果通过五个 DexKit 查询定位。其余方法沿实际类型按签名读取，不硬编码混淆方法名。气泡计数的两个 long 字段分别保存当前值和上次发布值，更新时同时同步，确保原生点击判断与显示一致。
 
 ### 其他版本的差异
 
@@ -56,7 +56,7 @@ QQ 9.3.5、9.3.10、9.3.15 把预加载逻辑内联进无参 `d()`，原来的 `
 
 这些版本的 runtime 接口移到混淆包，其中 9.3.10、9.3.15 的 base VB 和 holder 包名也发生了变化。现在从 `AIOMsgListVB.getMAIOContext$sdk_debug()` 的声明类取得 base VB，从其返回接口读取 AIOParam；退出时从实际 holder 类型读取 base VB getter。这样不需要针对版本列出混淆包名，也减少了两次 DexKit 查询。
 
-恢复优先匹配 msgId；本地 ID 变化时仅允许唯一的 msgSeq 匹配。目标不在 QQ 返回的历史片段中时，删除这条失效记录并交回原生策略。此功能仍依赖 QQ 能取回对应历史，不保证恢复已删除、清理或服务端不可用的消息。
+恢复优先匹配 msgId；本地 ID 变化时仅允许唯一的 msgSeq 匹配。首次恢复返回空列表，或列表中找不到恢复目标时，删除失效记录，停止本次位置及未读恢复，并通过宿主 `NavigateToBottomEvent` 加载最新消息。搜索、引用等明确导航不触发此回退。此功能仍依赖 QQ 能取回对应历史，不保证恢复已删除、清理或服务端不可用的消息。
 
 ## 验证范围
 
@@ -68,7 +68,7 @@ Debug 构建包含 `ChatPositionCompatibilityMain`，可在独立 `app_process` 
 CLASSPATH=/data/local/tmp/tcqt-chat-unread-compat/module.apk app_process /system/bin com.owo233.tcqt.loader.validation.ChatPositionCompatibilityMain compat /data/local/tmp/tcqt-chat-unread-compat/libdexkit.so /data/local/tmp/tcqt-chat-unread-compat/fixture.zip
 ```
 
-该检查执行实际 DexKit 查询和生产功能的 `install()`，由记录引擎收集十二个 Hook 注册，另检查延迟查找的 holder getter 和 `getLatestDbMsgs` 签名。使用的是待测 APK 自身的宿主类，不替换设备上安装的 QQ，也不执行聊天交互。
+该检查执行实际 DexKit 查询和生产功能的 `install()`，由记录引擎收集十三个 Hook 注册，另检查延迟查找的 holder getter 和 `getLatestDbMsgs` 签名。使用的是待测 APK 自身的宿主类，不替换设备上安装的 QQ，也不执行聊天交互。
 
 2026-11-28 的验证分为四轮：
 

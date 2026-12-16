@@ -54,6 +54,7 @@ object RememberChatPosition : Feature(
     private const val FOCUS = "chatPositionFocus"
     private const val CONTACT = "chatPositionContact"
     private const val UNREAD = "chatPositionUnread"
+    private const val LOAD_RESULT = "chatPositionLoadResult"
 
     private class Session(
         val key: String,
@@ -105,6 +106,14 @@ object RememberChatPosition : Feature(
             matcher {
                 paramCount(0); returnType("void")
                 usingEqStrings("notifyLocalUnreadChanged unread = ")
+            }
+        },
+        LOAD_RESULT to FindMethod().apply {
+            searchPackages("com.tencent.mobileqq.aio.msglist")
+            matcher {
+                paramTypes("java.util.List", "long", "long", "long", "boolean", "android.os.Bundle")
+                returnType("void")
+                usingEqStrings("[handleNavigationGetListRsp]: ", "msgList is empty")
             }
         },
     )
@@ -171,6 +180,13 @@ object RememberChatPosition : Feature(
         }
         val dispatch = routerClass.findMethod {
             paramTypes(intentClass); returnType = Void.TYPE; requireUnique = true
+        }
+        val navigateToBottom = $$"com.tencent.mobileqq.aio.event.MsgNavigationEvent$NavigateToBottomEvent".toClass
+            .getConstructor(String::class.java)
+        val loadResult = requireMethod(LOAD_RESULT)
+        val readRepoRuntime = loadResult.declaringClass.findMethod {
+            paramCount = 0; returnType = readRuntime.returnType; requireUnique = true
+            visibility = Visibility.PROTECTED
         }
         val navigateBySeq = $$"com.tencent.mobileqq.aio.event.MsgNavigationEvent$NavigateBySeqEvent".toClass
             .getConstructor(
@@ -385,6 +401,24 @@ object RememberChatPosition : Feature(
                 extras.putLong("key_navigate_msgseq", saved.msgSeq.coerceAtLeast(0L))
             }
 
+        loadResult.hookAfter { hook ->
+            if ((hook.args[0] as List<*>).isNotEmpty()) return@hookAfter
+            val runtime = readRepoRuntime.invoke(hook.thisObject)
+            val id = hook.args[2] as Long
+            val seq = hook.args[1] as Long
+            val time = hook.args[3] as Long
+            main.post {
+                val session = sessions[readParam.invoke(runtime)] ?: return@post
+                val saved = session.restore ?: return@post
+                if (!saved.matchesNavigation(id, seq, time)) return@post
+                // 清空记录后旧锚点可能取不到任何消息，QQ 此时直接返回，不会进入 focus 回调。
+                session.restore = null
+                session.restoreUnread = false
+                positions.remove(session.key)
+                dispatch.invoke(readRouter.invoke(runtime), navigateToBottom.newInstance("tcqt_position_missing"))
+            }
+        }
+
         focus.hookBefore { hook ->
             val list = focusList.get(hook.thisObject)
             val aioParam = readParam.invoke(readRuntime.invoke(list))
@@ -415,6 +449,11 @@ object RememberChatPosition : Feature(
                 if (entering) {
                     session.restoreUnread = false
                     positions.remove(session.key)
+                    val runtime = readRuntime.invoke(list)
+                    main.post {
+                        if (sessions[aioParam] !== session) return@post
+                        dispatch.invoke(readRouter.invoke(runtime), navigateToBottom.newInstance("tcqt_position_missing"))
+                    }
                 }
                 return@hookBefore
             }
