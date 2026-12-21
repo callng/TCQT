@@ -24,6 +24,7 @@ out/
 docs/*
 !docs/ui-guidelines.md
 !docs/chat-position.md
+!docs/leba-feedpro-tab.md
 !docs/zygisk-companion.md
 !docs/zygisk-art-compatibility.md
 !docs/zygisk-startup-timing.md

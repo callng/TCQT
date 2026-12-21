@@ -220,4 +220,5 @@ internal object QQVersion {
     const val QQ_9_3_90: Long = 17090
     const val QQ_9_3_95: Long = 17260
     const val QQ_9_5_0_BETA_44370: Long = 17388
+    const val QQ_9_5_0_44475: Long = 17430
 }

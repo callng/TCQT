@@ -1,10 +1,16 @@
 package com.owo233.tcqt.features.appearance
 
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ShowLebaStyleSettingTest {
+
+    @AfterTest
+    fun tearDown() {
+        ShowLebaStyleSetting.clearHostedFragmentsForTest()
+    }
 
     @Test
     fun `explicit leba list style never shows qzone frame`() {
@@ -61,5 +67,24 @@ class ShowLebaStyleSettingTest {
                 isSimpleUiQzoneEnabled = { false },
             )
         )
+    }
+
+    @Test
+    fun `hosted fragment scope matches root and child sub-tabs only`() {
+        val hostedRoot = Any()
+        val hostedChild = Any()
+        val standaloneRoot = Any()
+        val standaloneChild = Any()
+        val parents = mapOf(
+            hostedChild to hostedRoot,
+            standaloneChild to standaloneRoot,
+        )
+        ShowLebaStyleSetting.registerHostedFragmentForTest(hostedRoot)
+
+        assertTrue(ShowLebaStyleSetting.isHostedInQzoneFrame(hostedRoot) { parents[it] })
+        assertTrue(ShowLebaStyleSetting.isHostedInQzoneFrame(hostedChild) { parents[it] })
+        assertFalse(ShowLebaStyleSetting.isHostedInQzoneFrame(standaloneRoot) { parents[it] })
+        assertFalse(ShowLebaStyleSetting.isHostedInQzoneFrame(standaloneChild) { parents[it] })
+        assertFalse(ShowLebaStyleSetting.isHostedInQzoneFrame(null) { parents[it] })
     }
 }
