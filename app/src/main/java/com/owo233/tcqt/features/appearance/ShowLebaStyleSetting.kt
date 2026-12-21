@@ -12,6 +12,7 @@ import android.view.accessibility.AccessibilityManager
 import com.owo233.tcqt.annotations.RegisterAction
 import com.owo233.tcqt.api.Feature
 import com.owo233.tcqt.api.Requires
+import com.owo233.tcqt.core.dexkit.DexKitCache
 import com.owo233.tcqt.core.dexkit.DexKitLookupTracker
 import com.owo233.tcqt.core.dexkit.DexKitTask
 import com.owo233.tcqt.core.env.HookEnv
@@ -36,13 +37,15 @@ import java.lang.reflect.Method
 import java.util.WeakHashMap
 import mqq.app.AppRuntime
 import org.luckypray.dexkit.DexKitBridge
+import org.luckypray.dexkit.result.FieldUsingType
+import org.luckypray.dexkit.wrap.DexField
 
 @RegisterAction
 object ShowLebaStyleSetting : Feature(
     key = "show_leba_style_setting",
     name = "显示动态页样式选择",
     desc = "恢复动态页右上角的样式选择入口，支持在功能列表与好友动态间切换。",
-    requires = Requires(host = Requires.Host.QQOnly, ntOnly = true),
+    requires = Requires(minQQVersion = QQVersion.QQ_9_2_5, host = Requires.Host.QQOnly, ntOnly = true),
 ), DexKitTask {
 
     private const val FOLD_SPLIT_SWITCH = "101487"
@@ -59,6 +62,9 @@ object ShowLebaStyleSetting : Feature(
     private const val TITLE_STATUS_BAR = "leba_feed_pro_title_status_bar"
     private const val TITLE_ITEM = "leba_feed_pro_title_item"
     private const val PUBLISH_RECEIVER = "leba_feed_pro_publish_receiver"
+    private const val TITLE_PART = "leba_feed_pro_title_part"
+    private const val ACCESSIBILITY_FIELD = "leba_feed_pro_accessibility_field"
+    private const val REEDIT_INIT = "leba_feed_pro_reedit_init"
     private val checkingFeedPro = ThreadLocal<Boolean>()
 
     // 仅追踪由本模块挂载到 QzoneFrame 的 FeedPro 根 Fragment，避免影响从功能列表打开的独立页面。
@@ -152,7 +158,7 @@ object ShowLebaStyleSetting : Feature(
             param.result = false
         }
 
-        if (HookEnv.requireMinQQVersion(QQVersion.QQ_9_5_0_44475)) {
+        if (HookEnv.requireMinQQVersion(QQVersion.QQ_9_2_5)) {
             installFeedProTabAdaptation(qzoneFrameClass, getActivity)
         }
     }
@@ -165,13 +171,13 @@ object ShowLebaStyleSetting : Feature(
             "com.qzone.reborn.feedpro.fragment.QzoneFriendFeedProFragment".toClass
         val baseFeedProFragmentClass =
             "com.qzone.reborn.feedpro.fragment.QzoneBaseFeedProFragment".toClass
-        val titlePartClass =
-            "com.qzone.reborn.feedpro.part.QzoneFriendFeedProTitlePart".toClass
+        val titlePartClass = requireClass(TITLE_PART)
         val titleViewClass =
             "com.qzone.reborn.feedpro.widget.QzoneFriendFeedProTitle".toClass
         val titleItemClass = requireClass(TITLE_ITEM)
-        val multiTabFragmentClass =
+        val multiTabFragmentClass = if (HookEnv.requireMinQQVersion(QQVersion.QQ_9_2_85)) {
             "com.qzone.reborn.feedpro.fragment.QzoneFriendFeedProMultiTabFragment".toClass
+        } else null
 
         val isFeedPro = requireMethod(FEED_PRO_ENABLED)
         val feedProInstance = isFeedPro.declaringClass.findField {
@@ -234,7 +240,7 @@ object ShowLebaStyleSetting : Feature(
             name = "commitNowAllowingStateLoss"
             paramCount = 0
         }
-        val lifecycleState = "androidx.lifecycle.Lifecycle\$State".toClass
+        val lifecycleState = $$"androidx.lifecycle.Lifecycle$State".toClass
         val startedState = lifecycleState.getField("STARTED").get(null)
         val setMaxLifecycle = fragmentTransactionClass.findMethod {
             name = "setMaxLifecycle"
@@ -262,22 +268,23 @@ object ShowLebaStyleSetting : Feature(
             }
         }
 
-        val multiTabChecker = requireMethod(MULTI_TAB_ENABLED)
-        val flagType = multiTabChecker.parameterTypes.single()
-        val flagField = requireNotNull(flagType.declaringClass).findField {
-            scope = declared
-            type = flagType
-            isStatic = true
-            requireUnique = true
+        val multiTabChecker = multiTabFragmentClass?.let { requireMethod(MULTI_TAB_ENABLED) }
+        val flagField = multiTabChecker?.parameterTypes?.single()?.let { flagType ->
+            requireNotNull(flagType.declaringClass).findField {
+                scope = declared
+                type = flagType
+                isStatic = true
+                requireUnique = true
+            }
         }
-        val multiTabRefreshMethod = requireMethod(MULTI_TAB_REFRESH)
-        val multiTabPartField = multiTabFragmentClass.findField {
+        val multiTabRefreshMethod = multiTabFragmentClass?.let { requireMethod(MULTI_TAB_REFRESH) }
+        val multiTabPartField = multiTabFragmentClass?.findField {
             scope = declared
-            type = multiTabRefreshMethod.declaringClass
+            type = multiTabRefreshMethod!!.declaringClass
             requireUnique = true
         }
         val basePartFragmentClass = "com.tencent.biz.richframework.part.BasePartFragment".toClass
-        val multiTabCurrentFragmentMethod = multiTabFragmentClass.findMethod {
+        val multiTabCurrentFragmentMethod = multiTabFragmentClass?.findMethod {
             scope = declared
             paramCount = 0
             returnType = basePartFragmentClass
@@ -298,8 +305,8 @@ object ShowLebaStyleSetting : Feature(
         }
 
         val refreshHostedFragment: (Any) -> Unit = { fragment ->
-            if (multiTabFragmentClass.isInstance(fragment)) {
-                multiTabRefreshMethod.invoke(multiTabPartField.get(fragment))
+            if (multiTabFragmentClass?.isInstance(fragment) == true) {
+                multiTabRefreshMethod!!.invoke(multiTabPartField!!.get(fragment))
             } else {
                 broadcastMessageMethod.invoke(getPartManagerMethod.invoke(fragment), SCROLL_TO_TOP_AND_REFRESH, null)
             }
@@ -310,11 +317,9 @@ object ShowLebaStyleSetting : Feature(
             paramTypes(AppRuntime::class.java)
             returnType = boolean
         }
-        val qzoneAccessibilityField = "com.qzone.common.config.a".toClass.findField { name = "f" }
-        val reeditInitMethod = "com.qzone.reborn.reedit.d".toClass.findMethod {
-            name = "e"
-            paramCount = 0
-        }
+        val qzoneAccessibilityField = DexField(DexKitCache.cacheMap.getValue(ACCESSIBILITY_FIELD))
+            .getFieldInstance(HookEnv.hostClassLoader, true).apply { isAccessible = true }
+        val reeditInitMethod = requireMethod(REEDIT_INIT)
 
         qzoneFrameClass.findMethod {
             name = "initQzoneFrameFragment"
@@ -337,7 +342,7 @@ object ShowLebaStyleSetting : Feature(
             }
             reeditInitMethod.invoke(null)
 
-            val fragmentClassToCreate = if (multiTabChecker.invoke(null, flagField.get(null)) == true) {
+            val fragmentClassToCreate = if (multiTabChecker?.invoke(null, flagField!!.get(null)) == true) {
                 multiTabFragmentClass
             } else {
                 friendFeedProFragmentClass
@@ -481,8 +486,8 @@ object ShowLebaStyleSetting : Feature(
 
             var handled = basePartFragmentClass.isInstance(fragment) &&
                 onBackEventMethod.invoke(fragment) == true
-            if (!handled && multiTabFragmentClass.isInstance(fragment)) {
-                val currentSubFragment = multiTabCurrentFragmentMethod.invoke(fragment)
+            if (!handled && multiTabFragmentClass?.isInstance(fragment) == true) {
+                val currentSubFragment = multiTabCurrentFragmentMethod!!.invoke(fragment)
                 if (currentSubFragment != null && basePartFragmentClass.isInstance(currentSubFragment)) {
                     handled = onBackEventMethod.invoke(currentSubFragment) == true
                 }
@@ -682,8 +687,17 @@ object ShowLebaStyleSetting : Feature(
     }
 
     override fun getCacheKeys(): Set<String> =
-        if (HookEnv.requireMinQQVersion(QQVersion.QQ_9_5_0_44475)) {
-            setOf(FEED_PRO_ENABLED, MULTI_TAB_ENABLED, MULTI_TAB_REFRESH, TITLE_STATUS_BAR, TITLE_ITEM, PUBLISH_RECEIVER)
+        if (HookEnv.requireMinQQVersion(QQVersion.QQ_9_2_5)) {
+            buildSet {
+                addAll(listOf(
+                    FEED_PRO_ENABLED, TITLE_STATUS_BAR, TITLE_ITEM, PUBLISH_RECEIVER,
+                    TITLE_PART, ACCESSIBILITY_FIELD, REEDIT_INIT,
+                ))
+                if (HookEnv.requireMinQQVersion(QQVersion.QQ_9_2_85)) {
+                    add(MULTI_TAB_ENABLED)
+                    add(MULTI_TAB_REFRESH)
+                }
+            }
         } else {
             emptySet()
         }
@@ -699,23 +713,25 @@ object ShowLebaStyleSetting : Feature(
                 }
             }.single().descriptor
         }
-        lookup(MULTI_TAB_ENABLED, bridge, cache, tracker) {
-            findMethod {
-                matcher {
-                    declaredClass("com.qzone.reborn.feedpro.activity.QzoneFriendFeedProActivity")
-                    usingEqStrings("public_fragment_class", "mJumpSchema:")
-                }
-            }.single().invokes.single { it.returnTypeName == "boolean" && it.paramCount == 1 }.descriptor
-        }
-        lookup(MULTI_TAB_REFRESH, bridge, cache, tracker) {
-            findMethod {
-                searchPackages("com.qzone.reborn.feedpro.part")
-                matcher {
-                    paramCount(0)
-                    returnType("void")
-                    usingEqStrings("SCROLL_TO_TOP_AND_REFRESH", "mViewPager")
-                }
-            }.single().descriptor
+        if (HookEnv.requireMinQQVersion(QQVersion.QQ_9_2_85)) {
+            lookup(MULTI_TAB_ENABLED, bridge, cache, tracker) {
+                findMethod {
+                    matcher {
+                        declaredClass("com.qzone.reborn.feedpro.activity.QzoneFriendFeedProActivity")
+                        usingEqStrings("public_fragment_class", "mJumpSchema:")
+                    }
+                }.single().invokes.single { it.returnTypeName == "boolean" && it.paramCount == 1 }.descriptor
+            }
+            lookup(MULTI_TAB_REFRESH, bridge, cache, tracker) {
+                findMethod {
+                    searchPackages("com.qzone.reborn.feedpro.part")
+                    matcher {
+                        paramCount(0)
+                        returnType("void")
+                        usingEqStrings("SCROLL_TO_TOP_AND_REFRESH", "mViewPager")
+                    }
+                }.single().descriptor
+            }
         }
         lookup(TITLE_STATUS_BAR, bridge, cache, tracker) {
             findMethod {
@@ -733,7 +749,16 @@ object ShowLebaStyleSetting : Feature(
                     declaredClass("com.qzone.reborn.feedpro.widget.QzoneFriendFeedProTitle")
                     paramCount(0)
                     returnType("com.qzone.reborn.feedpro.widget.title.QzoneFeedProTitleBtnV2")
-                    usingEqStrings("qqStr(...)")
+                    invokeMethods {
+                        add {
+                            name = "<init>"
+                            paramTypes(
+                                "int", "java.lang.String", $$"android.view.View$OnClickListener",
+                                $$"android.view.View$OnLongClickListener", "java.lang.String", "boolean",
+                                "int", "kotlin.jvm.internal.DefaultConstructorMarker",
+                            )
+                        }
+                    }
                 }
             }.single().invokes.single { it.isConstructor && it.paramCount == 8 }.declaredClass!!.descriptor
         }
@@ -753,6 +778,40 @@ object ShowLebaStyleSetting : Feature(
                     }
                 }
             }.single().descriptor
+        }
+        lookup(TITLE_PART, bridge, cache, tracker) {
+            findMethod {
+                searchPackages("com.qzone.reborn.feedpro.part")
+                matcher {
+                    paramCount(0)
+                    returnType("com.qzone.reborn.feedpro.widget.QzoneFriendFeedProTitle")
+                }
+            }.single().declaredClass!!.descriptor
+        }
+        val attachContext by lazy {
+            bridge.findMethod {
+                matcher {
+                    declaredClass("com.qzone.reborn.feedx.fragment.QZoneFeedXOldFrameFragment")
+                    name = "attachQQContext"
+                    paramTypes("android.app.Activity", "mqq.app.AppRuntime")
+                }
+            }.single()
+        }
+        lookup(ACCESSIBILITY_FIELD, bridge, cache, tracker) {
+            // 9.2.5 经 setter 写入，后续构建把同一写入内联到 attachQQContext。
+            val write = attachContext.usingFields.singleOrNull {
+                it.usingType == FieldUsingType.Write && it.field.typeName == "boolean"
+            } ?: attachContext.invokes.single {
+                it.paramTypeNames == listOf("boolean") && it.returnTypeName == "void"
+            }.usingFields.single {
+                it.usingType == FieldUsingType.Write && it.field.typeName == "boolean"
+            }
+            write.field.descriptor
+        }
+        lookup(REEDIT_INIT, bridge, cache, tracker) {
+            attachContext.invokes.single {
+                it.paramCount == 0 && it.returnTypeName == it.declaredClassName
+            }.descriptor
         }
     }
 }

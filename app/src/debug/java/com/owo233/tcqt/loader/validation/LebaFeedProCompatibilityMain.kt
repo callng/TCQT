@@ -50,6 +50,8 @@ object LebaFeedProCompatibilityMain {
             }
             check(cache.keys == ShowLebaStyleSetting.getCacheKeys())
             check(cache.keys.all(tracker::isSucceeded)) { "Unresolved queries: $cache" }
+            val hasMultiTab = cache.containsKey("leba_feed_pro_multi_tab_enabled")
+            check(cache.size == if (hasMultiTab) 9 else 7)
             DexKitCache::class.java.getDeclaredField("cacheMap").apply { isAccessible = true }.set(null, cache)
             val hooks = mutableListOf<Member>()
             val beforeCallbacks = linkedMapOf<Member, (HookParam) -> Unit>()
@@ -85,7 +87,11 @@ object LebaFeedProCompatibilityMain {
             val fragmentField = frameClass.getDeclaredField("mFragment").apply { isAccessible = true }
             val intent = Intent("qzone_publish_queue_notify")
             val suppressedFragments = mutableListOf<String>()
-            for (name in listOf("QzoneFriendFeedProFragment", "QzoneFriendFeedProMultiTabFragment")) {
+            val fragmentNames = buildList {
+                add("QzoneFriendFeedProFragment")
+                if (hasMultiTab) add("QzoneFriendFeedProMultiTabFragment")
+            }
+            for (name in fragmentNames) {
                 val fragment = allocate.invoke(unsafe, hostLoader.loadClass("com.qzone.reborn.feedpro.fragment.$name"))
                 fragmentField.set(frame, fragment)
                 var reproduced = false
@@ -116,6 +122,7 @@ object LebaFeedProCompatibilityMain {
             ).getDeclaredMethod("onReceive", Context::class.java, Intent::class.java)
             check(feedProReceiver !in hooks) { "FeedPro must retain its own publish-queue receiver" }
             println(JSONObject().put("queries", JSONObject(cache as Map<*, *>))
+                .put("versionCode", args[2].toLong()).put("hasMultiTab", hasMultiTab)
                 .put("broadcastRegression", JSONObject().put("originalCastReproduced", true)
                     .put("hostedSuppressed", JSONArray(suppressedFragments))
                     .put("legacyAndNullPreserved", true).put("feedProReceiverUntouched", true))

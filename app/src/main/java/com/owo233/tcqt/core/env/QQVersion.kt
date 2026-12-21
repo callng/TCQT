@@ -172,6 +172,7 @@ internal object QQVersion {
     const val QQ_9_1_97: Long = 10800
     const val QQ_9_2_0: Long = 10970
     const val QQ_9_2_5: Long = 11140
+    const val QQ_9_2_5_HB2: Long = 11142
     const val QQ_9_2_10: Long = 11310
     const val QQ_9_2_15: Long = 11480
     const val QQ_9_2_20: Long = 11650
