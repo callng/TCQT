@@ -82,13 +82,26 @@ int main(int argc, char **argv) {
         *word = 0x2a0403f5; // MOV W21,W4, incompatible by_notify parameter.
         test("changed W5 convention rejected", !resolve());
         *word = saved;
+        auto load = reinterpret_cast<uint32_t *>(image + profile.offsets[2] - 4);
+        if ((*load & 0xfc000000) == 0x94000000) {
+            // 9.2.20 loads the record in the fourth instruction of the BL target.
+            const int32_t displacement = static_cast<int32_t>(*load << 6) >> 6;
+            auto record_load = load + displacement + 3;
+            const auto original = *record_load;
+            test("outlined record load fixture found", original == 0xf9400028);
+            *record_load = 0xf9400048; // LDR X8,[X2]
+            test("changed outlined load rejected by scanner", !resolve());
+            test("changed outlined load rejected by profile", !validate_kernel_targets(info, profile));
+            *record_load = original;
+        }
         const auto words = reinterpret_cast<uint32_t *>(image);
         const auto end = words + size / 4;
         uint32_t *layout = end, *query = end;
         for (auto p = words; p + 32 < end; ++p) {
-            if ((*p & 0xffc003ff) != 0x910003e8 ||
-                p[1] != 0x9101210a || p[2] != 0x91018109) continue;
-            auto q = std::find(p + 3, p + 32, 0x52827168);
+            if ((*p & 0xffc003ff) != 0x910003e8) continue;
+            const size_t sender = p[1] == 0x12000009 ? 5 : 1;
+            if (p[sender] != 0x9101210a || p[sender + 1] != 0x91018109) continue;
+            auto q = std::find(p + sender + 2, p + 32, 0x52827168);
             if (q == p + 32) continue;
             layout = p;
             query = q;
@@ -97,8 +110,14 @@ int main(int argc, char **argv) {
         test("notify constructor fixture found", layout != end);
         if (layout != end) {
             const auto base = (*layout >> 10) & 4095;
-            const uint32_t fields[] = {0x9101210a, 0x91018109, 0x91020118,
-                                       0x91008109, 0x9102a108, 0x910022a0};
+            const bool legacy = layout[1] == 0x12000009;
+            if (legacy) {
+                layout[1] = 0x12000008; // AND W8,W0,#1 destroys the notify base.
+                test("clobbered offline notify base rejected", !resolve());
+                layout[1] = 0x12000009;
+            }
+            const uint32_t fields[] = {0x9101210a, 0x91018109, legacy ? 0x9102011bu : 0x91020118u,
+                                       0x91008109, 0x9102a108, legacy ? 0x910022c0u : 0x910022a0u};
             const char *names[] = {"changed sender layout rejected", "changed recipient layout rejected",
                                    "changed operator layout rejected", "changed sequence pointer rejected",
                                    "changed extra layout rejected", "changed session layout rejected"};
@@ -115,7 +134,7 @@ int main(int argc, char **argv) {
             test("inconsistent notify base rejected", !resolve());
             *layout = original_base;
             const uint32_t stores[] = {
-                0x390003f6 | ((base + 0x18) << 10),
+                (legacy ? 0x390003f8 : 0x390003f6) | ((base + 0x18) << 10),
                 0xb90003ff | (((base + 0x78) / 4) << 10),
                 0xf90003e0 | (((base + 0x20) / 8) << 10)
             };

@@ -167,6 +167,11 @@ void fake_delete_local(JNIEnv *, jobject) { ++refs_deleted; }
 jboolean fake_exception_check(JNIEnv *) { return delivery_exception; }
 void fake_exception_describe(JNIEnv *) {}
 void fake_exception_clear(JNIEnv *) { delivery_exception = false; ++exceptions_cleared; }
+jboolean start_bridge(JNIEnv *env, jclass owner, jclass callback, jstring cache = nullptr) {
+    constexpr jint scope_all = 1;
+    return tcqt::recall::Java_com_owo233_tcqt_host_service_NativeRecallBridge_nativeStart(
+        env, owner, callback, cache, scope_all, nullptr);
+}
 void fake_callback(JNIEnv *env, jclass cls, jmethodID method, va_list) {
     binding_pairs_ok &= reinterpret_cast<uintptr_t>(cls) == reinterpret_cast<uintptr_t>(method);
     if (++callback_calls == 1) {
@@ -174,8 +179,7 @@ void fake_callback(JNIEnv *env, jclass cls, jmethodID method, va_list) {
         // class/method pair, while this callback's local reference stays valid.
         tcqt::recall::kernel_state = tcqt::recall::KernelState::Installed;
         tcqt::recall::prepared = true;
-        tcqt::recall::Java_com_owo233_tcqt_host_service_NativeRecallBridge_nativeStart(
-            env, cls, reinterpret_cast<jclass>(2), nullptr);
+        start_bridge(env, cls, reinterpret_cast<jclass>(2));
         delivery_exception = true;
     }
     else tcqt::recall::stop_delivery();
@@ -259,22 +263,21 @@ int main() {
     auto cls = reinterpret_cast<jclass>(1);
     for (jni_failure = 1; jni_failure <= 3; ++jni_failure) {
         failures += test("incomplete JNI binding not published",
-            Java_com_owo233_tcqt_host_service_NativeRecallBridge_nativeStart(&fake_env, cls, cls, nullptr) == JNI_FALSE &&
+            start_bridge(&fake_env, cls, cls) == JNI_FALSE &&
             !prepared && global_created == 0 && bridge == nullptr && vm == nullptr);
     }
     jni_failure = 0;
     failures += test("cache path JNI failure creates no global reference",
-        Java_com_owo233_tcqt_host_service_NativeRecallBridge_nativeStart(
-            &fake_env, cls, cls, reinterpret_cast<jstring>(1)) == JNI_FALSE &&
+        start_bridge(&fake_env, cls, cls, reinterpret_cast<jstring>(1)) == JNI_FALSE &&
         !prepared && global_created == 0 && bridge == nullptr);
     mock_thread_failure = true;
     failures += test("consumer thread creation failure releases global ref",
-        Java_com_owo233_tcqt_host_service_NativeRecallBridge_nativeStart(&fake_env, cls, cls, nullptr) == JNI_FALSE &&
+        start_bridge(&fake_env, cls, cls) == JNI_FALSE &&
         !prepared && global_created == global_deleted && bridge == nullptr);
     mock_thread_failure = false;
     for (int attempt = 0; attempt < 2; ++attempt) {
         failures += test("consumer JNI attach failure is retryable without reference leak",
-            Java_com_owo233_tcqt_host_service_NativeRecallBridge_nativeStart(&fake_env, cls, cls, nullptr) == JNI_FALSE &&
+            start_bridge(&fake_env, cls, cls) == JNI_FALSE &&
             !prepared && global_created == global_deleted && bridge == nullptr);
     }
     delivery_state = DeliveryState::Running;
@@ -331,7 +334,7 @@ int main() {
         kernel_state == KernelState::Failed && instrument_calls == 2 && destroy_calls == 1 &&
         *mock_sites[0] == mock_original[0] && !active.load() && delivery_state == DeliveryState::Stopped);
     failures += test("failed installation reports failure on repeated nativeStart",
-        Java_com_owo233_tcqt_host_service_NativeRecallBridge_nativeStart(&fake_env, cls, cls, nullptr) == JNI_FALSE);
+        start_bridge(&fake_env, cls, cls) == JNI_FALSE);
     reset_install();
     fail_index = 1;
     fail_rollback = true;
@@ -359,23 +362,23 @@ int main() {
     const auto deleted_before_reload = global_deleted;
     jni_failure = 2;
     failures += test("reload method lookup failure preserves live binding and hooks",
-        Java_com_owo233_tcqt_host_service_NativeRecallBridge_nativeStart(&fake_env, cls, new_class, nullptr) == JNI_FALSE &&
+        start_bridge(&fake_env, cls, new_class) == JNI_FALSE &&
         bridge == cls && on_event == reinterpret_cast<jmethodID>(cls) && active.load());
     jni_failure = 3;
     failures += test("reload allocation failure preserves live binding without leaking",
-        Java_com_owo233_tcqt_host_service_NativeRecallBridge_nativeStart(&fake_env, cls, new_class, nullptr) == JNI_FALSE &&
+        start_bridge(&fake_env, cls, new_class) == JNI_FALSE &&
         bridge == cls && global_created == created_before_reload && global_deleted == deleted_before_reload);
     jni_failure = 0;
     publish(Event{});
     failures += test("reload rebinds latest class without hooks threads or queue reset",
-        Java_com_owo233_tcqt_host_service_NativeRecallBridge_nativeStart(&fake_env, cls, new_class, nullptr) == JNI_TRUE &&
+        start_bridge(&fake_env, cls, new_class) == JNI_TRUE &&
         bridge == new_class && on_event == reinterpret_cast<jmethodID>(new_class) &&
         active.load() && kernel_state == KernelState::Installed && instrument_calls == kSites &&
         thread_create_calls == threads_before_reload && global_created == created_before_reload + 1 &&
         global_deleted == deleted_before_reload + 1 && events.size() == 1);
     kernel_state = KernelState::Waiting;
     failures += test("reload also reuses pending kernel discovery without another poller",
-        Java_com_owo233_tcqt_host_service_NativeRecallBridge_nativeStart(&fake_env, cls, cls, nullptr) == JNI_TRUE &&
+        start_bridge(&fake_env, cls, cls) == JNI_TRUE &&
         kernel_state == KernelState::Waiting && thread_create_calls == threads_before_reload && instrument_calls == kSites);
     events.clear();
     fake_delete_global(&fake_env, bridge);

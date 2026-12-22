@@ -1,9 +1,10 @@
 # Native 防撤回自动适配
 
-现有 9.2.30～9.3.95 的 32 个 APK 含 30 种 ARM64 内核。它们的 RVA、CBZ
-分支距离和 compiler-outlined helpers 会变化，但源码位置日志、拦截点参数
-约定、标准化通知及消息记录布局保持兼容。运行时解析器据此定位未知内核，
-减少只因地址移动而逐版发布模块的需要。
+`D:\QQAPK` 中 9.2.5 HB2～9.5.0 的 39 个 APK 含 36 种 ARM64 内核。
+9.2.25/9.2.27、9.2.65/9.2.66、9.3.0/9.3.1 各共用一个内核。
+连同单独验证的 9.3.95.43945，`KERNEL_PROFILES` 收录 37 个 QQ Build ID，
+每个都启用通知、普通替换和无痕替换三个拦截点。逐包数据见
+[native-recall-versions.json](native-recall-versions.json)。
 
 TIM 4.1.0.4050 使用单独的精确 Build ID profile：只挂 `ReplaceToRecallMsg` 的
 `0x1183824`，不复用 QQ 的 notify/traceless 扫描规则。该版本保存 `W5` 后检查
@@ -28,7 +29,7 @@ TIM 4.1.0.4050 使用单独的精确 Build ID profile：只挂 `ReplaceToRecallM
 
 该文件是内部派生缓存，独立于模块的功能设置和配置备份。LSPosed、Zygisk
 共用同一实现和路径规则，各宿主、Android 用户通过应用沙箱自然隔离。
-Java 启动桥只传入 `Application.cacheDir` 下的文件路径并绑定提醒 JNI。
+Java 启动桥传入 `Application.cacheDir` 下的文件路径、作用范围和目标列表，并绑定提醒 JNI。
 函数定位、身份判定、读取／写入缓存、指令校验及撤回拦截都由 C++ 执行；
 仍在原来的内核深层处理点拦截，没有加入 Java push 或 `onMsfPush` Hook。
 
@@ -39,15 +40,21 @@ Java 启动桥只传入 `Application.cacheDir` 下的文件路径并绑定提醒
 
 - 搜索完整、零终止的撤回日志名字，包括通知接收、普通／无痕替换、C2C worker、
   本地记录分发和群 worker。排除包含这些名字的其他日志格式。
+  9.2.5～9.2.15 使用 `HandleOfflineRecallMsgNotify` 和以 `trl_flag:{}` 结尾的群日志。
+  9.2.20 起使用 `HandleRecallNotifyInAndrSilence` 和带 `is_andr_silence:{}` 的群日志。
 - 解码 ARM64 ADRP + ADD 交叉引用，并使用 `PT_GNU_EH_FRAME` 中的展开表确定
   所属函数。多个引用属于同一函数时合并；出现不同候选函数时拒绝。
 - 在目标函数开头查找 load + CBZ X8，读取实际 CBZ 指令字和跳转目标，不把
   9.3.85 的分支距离套到新版本。目标必须位于原函数内、位于该检查之后。
+  9.2.20 的无痕替换在 `0x1b01f78` 调用 `0x1b11b60`，随后在 `0x1b01f7c` 检查 X8。
+  内置表、缓存和扫描路径均核对调用目标的五条指令，包括 `LDR X8,[X1]` 和 `RET`。
 - 验证通知构造中的 sender/recipient/operator/seq/extra 地址，chat/operator
   store、PB 标量 getter 对应的存储偏移，以及 24 字节 libc++ string view。
   在账号查询前的 32 条指令内定位构造起点，提取通知对象的 SP 偏移；
   仅屏蔽栈分配／spill 的立即数，成员偏移及寄存器仍精确校验，并检查
   seq 指针的 spill/reload 一致。chat/operator 和 PB 字段相对该对象验证。
+  9.2.5～9.2.15 的对象位于 `SP+0x198`，chat、manager、operator 分别使用
+  W24、X22、X27。扫描器还核对计算对象地址和 sender 地址之间的四条指令。
 - 从 C2C worker 的参数 5003 调用定位当前 UID 查询函数，核对模块 0x10、方法 1
   与 X2～X5 保存约定。小 helper 按实际 BL 目标读取，避免把展开表中的外层
   函数起点误当作 helper 起点。
@@ -83,7 +90,8 @@ C++ 在已准备好时只替换提醒 Class/Method 绑定，并释放旧 global 
 ## 验证与复现
 
 `tests/native/kernel_scan_probe.cpp` 将原始 ARM64 ELF 的 PT_LOAD 段映射到独立
-内存，直接调用生产 C++ 扫描器；全程不查内置表、不改 QQ 设置或原始 APK。
+内存。默认路径和 `--checks` 直接运行生产 C++ 扫描器，`--profile` 按 Build ID
+查内置表并核对加载映像中的目标指令。
 `tools/test-kernel-scan.py` 将结果与 Python/Capstone 独立分析证据逐项比较。
 
 `tools/test-native-recall-reload.ps1` 使用 Debug APK 和对应的 `libtcqtrecall.so`，
@@ -126,8 +134,15 @@ app/build/analysis/kernel-scan-probe \
 - Release 为 `4.0.2.r743.b9ce653`，4,135,087 字节，使用本地 Debug 证书；
   SHA-256 为 `2240ce5984d40fbf8999f332fabf22d82b0553488f32c53ec1327d1bdbc4108c`。
 
-QQ 9.3.95 已加入验证范围，修复记录见
-[native-recall-kernel-9.3.95.md](native-recall-kernel-9.3.95.md)。该版本仍走
-scan/cache，未增加专用内置 profile。扫描器在这些既有
-内核上绕过内置表的结果证明自动定位能力；独立探针也不等同于未来 QQ
-版本的好友、群、临时会话与两种提醒的宿主验收。
+### 2026-12-22 全量回归
+
+扫描规则 revision 升为 4。9.3.95.43945、9.3.95.44050 和 9.5.0.44475 各有独立的
+Build ID 和内置 RVA。43945 的通知构造分析见
+[native-recall-kernel-9.3.95.md](native-recall-kernel-9.3.95.md)。
+
+- 主机与 Android 17 ARM64 独立探针均通过 40 份 QQ 样本的内置表校验，另通过
+  TIM 4.1.0.4050 单点校验。每份 QQ 样本的动态扫描结果与 Python/Capstone 一致。
+- 每个平台通过 1,526 项布局、指令变异和缓存检查。9.2.5～9.2.15 的动态扫描能拒绝
+  X8 被覆盖的样本。9.2.20 的 helper 改为从 X2 读取记录后，扫描和目标校验均拒绝该样本。
+- Android 17 ARM64 拦截器探针通过 98 项检查，三 ClassLoader 的 CheckJNI 探针通过。
+  本次覆盖 ELF 和独立进程中的拦截回调，新增版本的 QQ 会话撤回和提醒仍待实测。

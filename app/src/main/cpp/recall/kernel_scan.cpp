@@ -34,6 +34,18 @@ bool is_call(uint32_t word) { return (word & 0xfc000000) == 0x94000000; }
 uintptr_t call_target(uintptr_t pc, uint32_t word) {
     return pc + signed_bits(word & 0x03ffffff, 26) * 4;
 }
+
+bool matches_site_load(const dl_phdr_info &info, size_t site, uintptr_t pc, uint32_t previous) {
+    constexpr uint32_t loads[kSites] = {0xf8420ea8, 0xf9400028, 0xf9400028};
+    if (previous == loads[site]) return true;
+    if (site != 2 || !is_call(previous)) return false;
+    // QQ 9.2.20 outlines the canary save and LDR X8,[X1] before the traceless CBZ.
+    constexpr uint32_t helper[] = {0xd53bd057, 0xf94016e8, 0xf81f03a8, 0xf9400028, 0xd65f03c0};
+    const uintptr_t target = call_target(pc - 4, previous);
+    return mapped(info, target, sizeof(helper), PF_R | PF_X) &&
+           std::memcmp(reinterpret_cast<const void *>(target), helper, sizeof(helper)) == 0;
+}
+
 bool is_end(uint32_t word) {
     return (word & 0xfffffc1f) == 0xd65f0000 || // RET
            (word & 0xfffffc1f) == 0xd61f0000 || // BR
@@ -96,24 +108,33 @@ constexpr std::array<const char *, 6> kAnchors = {
     "[Msg] on grp recall nfy ! frm:{} to:{}, pr:{} seq:{} rd:{} t:{} op_uid:{} op_t:{} is_off:{} trl_flag:{} is_andr_silence:{}"
 };
 
-bool locate_functions(const Image &image, std::array<Function, kAnchors.size()> &functions) {
+bool locate_functions(const Image &image, std::array<Function, kAnchors.size()> &functions,
+                      bool &legacy) {
     std::array<std::vector<uintptr_t>, kAnchors.size()> strings;
-    for (size_t i = 0; i < image.info.dlpi_phnum; ++i) {
-        const auto &ph = image.info.dlpi_phdr[i];
-        if (ph.p_type != PT_LOAD || !(ph.p_flags & PF_R)) continue;
-        const auto begin = reinterpret_cast<const char *>(image.info.dlpi_addr + ph.p_vaddr);
-        for (size_t a = 0; a < kAnchors.size(); ++a) {
-            const size_t size = std::strlen(kAnchors[a]) + 1;
+    auto collect = [&](size_t index, const char *anchor) {
+        const size_t size = std::strlen(anchor) + 1;
+        for (size_t i = 0; i < image.info.dlpi_phnum; ++i) {
+            const auto &ph = image.info.dlpi_phdr[i];
+            if (ph.p_type != PT_LOAD || !(ph.p_flags & PF_R)) continue;
             if (size > ph.p_filesz) continue;
+            const auto begin = reinterpret_cast<const char *>(image.info.dlpi_addr + ph.p_vaddr);
             const char *p = begin, *end = begin + ph.p_filesz - size + 1;
             while (p < end) {
-                p = static_cast<const char *>(std::memchr(p, kAnchors[a][0], end - p));
+                p = static_cast<const char *>(std::memchr(p, anchor[0], end - p));
                 if (p == nullptr) break;
-                if ((p == begin || p[-1] == 0) && std::memcmp(p, kAnchors[a], size) == 0)
-                    strings[a].push_back(reinterpret_cast<uintptr_t>(p));
+                if ((p == begin || p[-1] == 0) && std::memcmp(p, anchor, size) == 0)
+                    strings[index].push_back(reinterpret_cast<uintptr_t>(p));
                 ++p;
             }
         }
+    };
+    for (size_t a = 0; a < kAnchors.size(); ++a) collect(a, kAnchors[a]);
+    // 9.2.5–9.2.15 have neither Android silence log. Match the older pair together.
+    legacy = strings.front().empty() && strings.back().empty();
+    if (legacy) {
+        collect(0, "HandleOfflineRecallMsgNotify");
+        collect(strings.size() - 1,
+                "[Msg] on grp recall nfy ! frm:{} to:{}, pr:{} seq:{} rd:{} t:{} op_uid:{} op_t:{} is_off:{} trl_flag:{}");
     }
     for (const auto &s : strings) if (s.empty()) return false;
     for (size_t i = 0; i < image.info.dlpi_phnum; ++i) {
@@ -149,7 +170,8 @@ bool has(std::span<const uint32_t> code, uint32_t word) {
     return std::find(code.begin(), code.end(), word) != code.end();
 }
 
-bool verify_worker(const Image &image, const Function &worker, uintptr_t &query, const char *&error) {
+bool verify_worker(const Image &image, const Function &worker, bool legacy,
+                   uintptr_t &query, const char *&error) {
     error = "missing or ambiguous account parameter 5003";
     size_t qi = worker.code.size();
     for (size_t i = 0; i < worker.code.size(); ++i) if (worker.code[i] == 0x52827168) {
@@ -164,40 +186,50 @@ bool verify_worker(const Image &image, const Function &worker, uintptr_t &query,
     // inlines three zero stores. Locate the constructor instead of counting
     // backwards a fixed 24 instructions from the account query.
     const size_t window_begin = qi > 32 ? qi - 32 : 0;
+    const size_t sender = legacy ? 5 : 1;
     size_t begin = qi;
-    for (size_t i = window_begin; i + 2 < qi; ++i) {
+    for (size_t i = window_begin; i + sender + 1 < qi; ++i) {
         if ((worker.code[i] & 0xffc003ff) != 0x910003e8 ||
-            worker.code[i + 1] != 0x9101210a || worker.code[i + 2] != 0x91018109) continue;
+            worker.code[i + sender] != 0x9101210a || worker.code[i + sender + 1] != 0x91018109) continue;
         if (begin != qi) return false;
         begin = i;
     }
-    if (begin == qi || !has(worker.code.subspan(window_begin, qi - window_begin), 0x52800036))
-        return false; // MOV W22,#1
+    // The offline worker keeps chat/manager/operator in W24/X22/X27 and
+    // schedules four instructions that preserve X8 before computing sender.
+    const uint32_t chat = legacy ? 24 : 22;
+    const uint32_t manager = legacy ? 22 : 21;
+    const uint32_t op = legacy ? 27 : 24;
+    const uint32_t init_chat = 0x52800020 | chat; // MOV Wn,#1
+    if (begin == qi || !has(worker.code.subspan(window_begin, qi - window_begin), init_chat)) return false;
+    if (legacy && (worker.code[begin + 1] != 0x12000009 ||
+                   (worker.code[begin + 2] & 0xffc003ff) != 0x910003fa ||
+                   (worker.code[begin + 3] & 0xffc003ff) != 0xb90003e9 ||
+                   (worker.code[begin + 4] & 0x9f00001f) != 0x90000019)) return false;
     const unsigned notify_stack = (worker.code[begin] >> 10) & 4095;
     // Mask only SP-relative allocation/spill locations, not object field offsets
     // or registers. The sequence pointer must be reloaded from its own spill.
-    constexpr uint32_t construction[][2] = {
-        {0x910003e8, 0xffc003ff}, {0x9101210a, 0xffffffff}, {0x91018109, 0xffffffff},
-        {0xa9002be9, 0xffc07fff}, {0x91020118, 0xffffffff}, {0x91008109, 0xffffffff},
+    const uint32_t construction[][2] = {
+        {0xa9002be9, 0xffc07fff}, {0x91020100 | op, 0xffffffff}, {0x91008109, 0xffffffff},
         {0x9102a108, 0xffffffff}, {0xf90003e9, 0xffc003ff}, {0xf90003e8, 0xffc003ff},
-        {0xf90003f5, 0xffc003ff}, {0xf90003f8, 0xffc003ff}, {0xf94003e8, 0xffc003ff},
-        {0x6f00e400, 0xffffffff}, {0x910022a0, 0xffffffff}
+        {0xf90003e0 | manager, 0xffc003ff}, {0xf90003e0 | op, 0xffc003ff}, {0xf94003e8, 0xffc003ff},
+        {0x6f00e400, 0xffffffff}, {0x91002000 | (manager << 5), 0xffffffff}
     };
     std::vector<uint32_t> setup;
-    for (size_t i = begin; i < qi; ++i) {
+    for (size_t i = begin + sender + 2; i < qi; ++i) {
         const auto w = worker.code[i];
-        if (is_call(w) || (w & 0x9f000000) == 0x90000000 ||
-            (w & 0xffc003ff) == 0x910002f7 || // ADD X23,X23,#literal
-            (w & 0xffc003ff) == 0x910003f9 || w == 0x52800036) continue;
+        if (is_call(w) || (w & 0x9f000000) == 0x90000000 || w == init_chat) continue;
+        if (legacy) {
+            if ((w & 0xffc003ff) == 0x91000339 || w == 0x91050357) continue; // X25 literal, X26+0x140
+        } else if ((w & 0xffc003ff) == 0x910002f7 || (w & 0xffc003ff) == 0x910003f9) continue;
         setup.push_back(w);
     }
     if (setup.size() < std::size(construction)) return false;
     for (size_t i = 0; i < std::size(construction); ++i)
         if ((setup[i] & construction[i][1]) != construction[i][0]) return false;
-    if ((setup[7] & 0x003ffc00) != (setup[11] & 0x003ffc00)) return false;
+    if ((setup[4] & 0x003ffc00) != (setup[8] & 0x003ffc00)) return false;
     // These stores tie the chat/operator fields to that same stack object.
     if ((notify_stack & 7) || notify_stack + 0x18 > 4095 ||
-        !has(worker.code, 0x390003f6 | ((notify_stack + 0x18) << 10)) ||
+        !has(worker.code, 0x390003e0 | chat | ((notify_stack + 0x18) << 10)) ||
         !has(worker.code, 0xb90003ff | (((notify_stack + 0x78) / 4) << 10))) return false;
     error = "unsupported native session query arguments";
     size_t call = qi + 1;
@@ -327,17 +359,17 @@ bool scan_kernel(const dl_phdr_info &info, KernelProfile &result, const char *&e
     if (!image.initialize()) return false;
     std::array<Function, kAnchors.size()> functions{};
     error = "missing or ambiguous recall log references";
-    if (!locate_functions(image, functions)) return false;
+    bool legacy{};
+    if (!locate_functions(image, functions, legacy)) return false;
     KernelProfile profile{};
     profile.version = "auto";
-    constexpr uint32_t loads[kSites] = {0xf8420ea8, 0xf9400028, 0xf9400028};
     error = "unsupported recall branch/register convention";
     for (size_t site = 0; site < kSites; ++site) {
         const auto &f = functions[site];
         for (size_t i = 1; i < std::min(size_t(25), f.code.size()); ++i) {
             const auto w = f.code[i];
-            if (f.code[i - 1] != loads[site] || (w & 0xff00001f) != 0xb4000008) continue;
             const uintptr_t pc = f.start + i * 4;
+            if ((w & 0xff00001f) != 0xb4000008 || !matches_site_load(info, site, pc, f.code[i - 1])) continue;
             const uintptr_t target = pc + signed_bits((w >> 5) & 0x7ffff, 19) * 4;
             if (profile.offsets[site] || target <= pc || target >= f.start + f.code.size() * 4) return false;
             profile.offsets[site] = pc - info.dlpi_addr;
@@ -347,7 +379,7 @@ bool scan_kernel(const dl_phdr_info &info, KernelProfile &result, const char *&e
     }
     error = "unsupported notify/string/session layout";
     uintptr_t query{};
-    if (!verify_worker(image, functions[3], query, error)) return false;
+    if (!verify_worker(image, functions[3], legacy, query, error)) return false;
     error = "unsupported record getter layout";
     if (!verify_getters(image, functions[1], functions[2])) return false;
     profile.session_query = query - info.dlpi_addr;
@@ -358,7 +390,6 @@ bool scan_kernel(const dl_phdr_info &info, KernelProfile &result, const char *&e
 }
 
 bool validate_kernel_targets(const dl_phdr_info &info, const KernelProfile &profile) {
-    constexpr uint32_t loads[kSites] = {0xf8420ea8, 0xf9400028, 0xf9400028};
     if (profile.site_mask == 0 || (profile.site_mask & ~uint8_t(0x07)) != 0 ||
         (profile.session_register != 0 && profile.session_register != 4) ||
         profile.replace_handler > 1 ||
@@ -374,7 +405,7 @@ bool validate_kernel_targets(const dl_phdr_info &info, const KernelProfile &prof
         const uintptr_t address = info.dlpi_addr + offset;
         if (!mapped(info, address - 4, 16, PF_R | PF_X)) return false;
         const auto p = reinterpret_cast<const uint32_t *>(address);
-        if (p[0] != profile.instructions[i] || p[-1] != loads[i]) return false;
+        if (p[0] != profile.instructions[i] || !matches_site_load(info, i, address, p[-1])) return false;
         if (i == 1 && p[2] != 0x2a0503f5) return false;
         if (i == 2 && p[1] != 0x39430449) return false;
     }

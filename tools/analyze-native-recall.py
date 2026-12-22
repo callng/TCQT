@@ -37,10 +37,16 @@ def analyze(data, destination):
     imm = (imm ^ 0x100000) - 0x100000
     pages = ((base + adrp_indices * 4) & ~0xfff) + imm * 4096
     result = dict(build_id=build_id, sha256=hashlib.sha256(data).hexdigest(), anchors={})
+    group_log = ('[Msg] on grp recall nfy ! frm:{} to:{}, pr:{} seq:{} rd:{} t:{} '
+                 'op_uid:{} op_t:{} is_off:{} trl_flag:{}')
+    # 9.2.5–9.2.15 predate the Android silence flag. Newer kernels still
+    # contain the offline log, so identify the family by the full group log.
+    legacy = b'\0' + group_log.encode() + b'\0' in data
+    notify_log = 'HandleOfflineRecallMsgNotify' if legacy else 'HandleRecallNotifyInAndrSilence'
+    if not legacy:
+        group_log += ' is_andr_silence:{}'
     anchors = ['ReplaceToRecallMsg', 'ReplaceToTracelessRecallMsgByNotify',
-               'HandleRecallMsgNotify', 'HandleRecallNotifyInAndrSilence',
-               'OnRecallMsgNotifyWithLocalRecord',
-               '[Msg] on grp recall nfy ! frm:{} to:{}, pr:{} seq:{} rd:{} t:{} op_uid:{} op_t:{} is_off:{} trl_flag:{} is_andr_silence:{}']
+               'HandleRecallMsgNotify', notify_log, 'OnRecallMsgNotifyWithLocalRecord', group_log]
     for anchor in anchors:
         targets = []
         for section in elf.iter_sections():
@@ -79,20 +85,33 @@ def analyze(data, destination):
         assert len(candidates) == 1, (anchor, candidates)
         return int(candidates.pop(), 16)
 
-    notify = anchor_function('HandleRecallNotifyInAndrSilence')
+    notify = anchor_function(notify_log)
     replace = anchor_function('ReplaceToRecallMsg')
     traceless = anchor_function('ReplaceToTracelessRecallMsgByNotify')
+    anchor_function('OnRecallMsgNotifyWithLocalRecord')
     sites = []
     for start, load in [(notify, 0xf8420ea8), (replace, 0xf9400028), (traceless, 0xf9400028)]:
         sequence = list(decoder.disasm(code[start-base:start-base+100], start))
-        hits = [i + 1 for i in range(len(sequence) - 1)
-                if int.from_bytes(sequence[i].bytes, 'little') == load
-                and sequence[i + 1].mnemonic == 'cbz' and sequence[i + 1].op_str.startswith('x8,')]
+        hits = []
+        for previous, branch in zip(sequence, sequence[1:]):
+            if branch.mnemonic != 'cbz' or not branch.op_str.startswith('x8,'):
+                continue
+            if int.from_bytes(previous.bytes, 'little') == load:
+                hits.append(branch)
+            elif start == traceless and previous.mnemonic == 'bl':
+                # 9.2.20 outlines the canary save and record load together.
+                helper = int(previous.op_str.lstrip('#'), 16)
+                body = decoder.disasm(code[helper-base:helper-base+20], helper)
+                if [(i.mnemonic, i.op_str) for i in body] == [
+                        ('mrs', 'x23, tpidr_el0'), ('ldr', 'x8, [x23, #0x28]'),
+                        ('stur', 'x8, [x29, #-0x10]'), ('ldr', 'x8, [x1]'), ('ret', '')]:
+                    hits.append(branch)
+                    result['traceless_load_helper'] = hex(helper)
         assert len(hits) == 1, (hex(start), hits)
-        branch = sequence[hits[0]]
+        branch = hits[0]
         target = int(branch.op_str.split('#')[1], 16)
         next_start = starts[int(np.searchsorted(starts, start, side='right'))]
-        assert start < target < next_start
+        assert branch.address < target < next_start
         sites.append(dict(offset=hex(branch.address), instruction=hex(int.from_bytes(branch.bytes, 'little'))))
     # Confirm the same native ABI at the instruction boundary, including W5.
     replace_head = list(decoder.disasm(code[replace-base:replace-base+80], replace))
@@ -131,10 +150,12 @@ def analyze(data, destination):
     # seq/client_seq/random/server_id/time remain +20/+28/+30/+38/+40.
     query_index = next(index for index, i in enumerate(worker_code)
                        if i.mnemonic == 'mov' and i.op_str == 'w8, #0x138b')
+    # Older workers schedule four instructions between the SP base and sender.
+    sender = 5 if legacy else 1
     constructors = [i for index, i in enumerate(worker_code[:query_index])
                     if index >= query_index - 32 and i.mnemonic == 'add'
                     and i.op_str.startswith('x8, sp, #')
-                    and [(j.mnemonic, j.op_str) for j in worker_code[index+1:index+3]] ==
+                    and [(j.mnemonic, j.op_str) for j in worker_code[index+sender:index+sender+2]] ==
                     [('add', 'x10, x8, #0x48'), ('add', 'x9, x8, #0x60')]]
     assert len(constructors) == 1, constructors
     notify_stack = int(constructors[0].op_str.split('#')[1], 16)
@@ -183,7 +204,7 @@ def analyze(data, destination):
     result['layout'] = dict(notify_stack=hex(notify_stack),
                             notify_scalars={key: hex(value) for key, value in offsets.items()},
                             libcxx_string_view=hex(string_view), record_getter_loads=getter_slots,
-                            group_worker=hex(anchor_function(anchors[-1])))
+                            group_worker=hex(anchor_function(group_log)))
     result['profile'] = dict(sites=sites, session_query=hex(query),
                              query_instruction=hex(int.from_bytes(code[query-base:query-base+4], 'little')))
     (destination / 'session-query.asm').write_text('\n'.join(
@@ -199,12 +220,14 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     results = []
     apk_files = list(args.apk_directory.glob('9.*.apk')) + list(args.apk_directory.glob('Android_9.*.apk'))
+
     def apk_version(path):
-        name = path.name.removeprefix('Android_')
+        name = path.stem.removeprefix('Android_')
         return tuple(int(x) for x in name.split('_')[0].split('.')[:3])
+
     for apk in sorted(apk_files, key=apk_version):
         version = apk_version(apk)
-        if not (9, 2, 30) <= version <= (9, 3, 95):
+        if not (9, 2, 5) <= version <= (9, 5, 0):
             continue
         destination = args.output / apk.stem
         destination.mkdir(exist_ok=True)
@@ -232,7 +255,15 @@ def main():
             profiles[result['build_id']] = dict(result, versions=[version])
     manifest = Path(__file__).resolve().parent.parent / 'docs/native-recall-versions.json'
     for result in json.loads(manifest.read_text(encoding='utf-8')).get('additional_kernels', []):
+        if result['build_id'] in profiles:
+            assert profiles[result['build_id']]['sha256'] == result['sha256']
+            continue
         profiles[result['build_id']] = dict(result, versions=[result['version']])
+
+    def profile_order(row):
+        apk = Path(row['apk'])
+        return (1,) if apk.name.startswith('tim_') else (0, *apk_version(apk))
+
     header = ['// Generated by tools/analyze-native-recall.py from the analyzed QQ APKs.',
               '// ARM64 ELF RVAs; site mask selects validated hooks and handler metadata.',
               '#pragma once', '#include <cstddef>', '#include <cstdint>', '', 'namespace tcqt::recall {',
@@ -244,7 +275,7 @@ def main():
               '    uint8_t session_register{0};', '    uint8_t site_mask{0x07};',
               '    uint8_t replace_handler{0};', '};',
               'constexpr KernelProfile KERNEL_PROFILES[] = {']
-    for result in profiles.values():
+    for result in sorted(profiles.values(), key=profile_order):
         p = result['profile']
         header.append('    {"%s", "%s", {%s}, {%s}, %s, %s, %s, %s, %s},' % (
             '/'.join(result['versions']), result['build_id'],

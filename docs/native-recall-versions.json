@@ -1,8 +1,433 @@
 {
   "schema": 1,
-  "scope": "QQ arm64 APKs: D:/QQAPK 9.2.30 through 9.3.90 and D:/so/9.3.95-g1/Android_9.3.95.43945_64.apk; TIM 4.1.0.4050 single-site native profile",
-  "validation": "QQ kernels: static ARM64/ELF verification. QQ 9.3.85 / Android 17 / LSPosed: native friend/group events and gray tips observed. TIM 4.1.0.4050: static replacement-site, by-notify register, session-query and Build ID verification; runtime recall verification pending. QQ 9.3.95: Ghidra MCP and independent ARM64/ELF analysis; production runtime scanner and mutation/cache probes passed on host and Android 17 arm64; ARM64 interceptor probe failures=0. Patched module installed; QQ startup stopped at system AppLock, host activation and live recall verification pending.",
+  "scope": "QQ arm64: 39 APKs from D:/QQAPK (9.2.5 HB2 through 9.5.0), plus 9.3.95.43945 from D:/so/9.3.95-g1/libkernel.so. TIM 4.1.0.4050 single-site native profile.",
+  "validation": "2026-12-22: 40 QQ samples matched built-in profiles and independent Python/Capstone targets on Linux and Android 17 ARM64. Each platform passed 1526 scanner and cache checks. TIM 4.1.0.4050 matched its single-site profile. ARM64 interceptor probe: 98 passed. QQ chat and reminder behavior for the newly added builds awaits live verification. Historical QQ 9.3.85 and 9.3.95.43945 device results are recorded in the corresponding native-recall-kernel documents.",
   "kernels": [
+    {
+      "apk": "9.2.5_64_HB2.apk",
+      "versionCode": 11142,
+      "build_id": "a0c4016216fc66baef9c6e38e346e1cb4a044ee0",
+      "sha256": "27f4488bd673010f3970621780d2c0f28f4bd8a2574528b65dd8f090561ffa39",
+      "profile": {
+        "sites": [
+          {
+            "offset": "0x1903f10",
+            "instruction": "0xb4003d48"
+          },
+          {
+            "offset": "0x19021ac",
+            "instruction": "0xb4004a68"
+          },
+          {
+            "offset": "0x1903020",
+            "instruction": "0xb4001d48"
+          }
+        ],
+        "session_query": "0x1152b88",
+        "query_instruction": "0xd10243ff"
+      },
+      "layout": {
+        "notify_stack": "0x198",
+        "notify_scalars": {
+          "seq": "0x20",
+          "client_seq": "0x28",
+          "random": "0x30",
+          "time": "0x40",
+          "server_id": "0x38"
+        },
+        "libcxx_string_view": "0xf5a4ec",
+        "record_getter_loads": {
+          "0x0": [
+            "0x1902be8",
+            "0x1903030",
+            "0x190fcc8",
+            "0x190fd4c",
+            "0x1910188",
+            "0x1910918",
+            "0x1910928",
+            "0x1910938"
+          ],
+          "0x8": [
+            "0x190ff18"
+          ],
+          "0x18": [
+            "0x1902284",
+            "0x19022a4",
+            "0x190235c",
+            "0x190fcbc"
+          ],
+          "0x40": [
+            "0x1902438",
+            "0x1902550",
+            "0x1902600",
+            "0x1902620",
+            "0x1902708",
+            "0x1910244"
+          ],
+          "0xa0": [
+            "0x1902858",
+            "0x1902a44",
+            "0x19106f8",
+            "0x191106c"
+          ]
+        },
+        "group_worker": "0x1913ef4"
+      }
+    },
+    {
+      "apk": "9.2.10_64.apk",
+      "versionCode": 11310,
+      "build_id": "96053183f0acfd9b6bc6089e213a8d7d744c3ba7",
+      "sha256": "3535094bc2bf11b0e3abb0fcdf07b8693dcb726796ad9c46c518635381826b7d",
+      "profile": {
+        "sites": [
+          {
+            "offset": "0x1934198",
+            "instruction": "0xb4003d48"
+          },
+          {
+            "offset": "0x1932434",
+            "instruction": "0xb4004a68"
+          },
+          {
+            "offset": "0x19332a8",
+            "instruction": "0xb4001d48"
+          }
+        ],
+        "session_query": "0x1173d34",
+        "query_instruction": "0xd10243ff"
+      },
+      "layout": {
+        "notify_stack": "0x198",
+        "notify_scalars": {
+          "seq": "0x20",
+          "client_seq": "0x28",
+          "random": "0x30",
+          "time": "0x40",
+          "server_id": "0x38"
+        },
+        "libcxx_string_view": "0xf78c2c",
+        "record_getter_loads": {
+          "0x0": [
+            "0x1932e70",
+            "0x19332b8",
+            "0x193ff50",
+            "0x193ffd4",
+            "0x1940410",
+            "0x1940ba0",
+            "0x1940bb0",
+            "0x1940bc0"
+          ],
+          "0x8": [
+            "0x19401a0"
+          ],
+          "0x18": [
+            "0x193250c",
+            "0x193252c",
+            "0x19325e4",
+            "0x193ff44"
+          ],
+          "0x40": [
+            "0x19326c0",
+            "0x19327d8",
+            "0x1932888",
+            "0x19328a8",
+            "0x1932990",
+            "0x19404cc"
+          ],
+          "0xa0": [
+            "0x1932ae0",
+            "0x1932ccc",
+            "0x1940980",
+            "0x19412f4"
+          ]
+        },
+        "group_worker": "0x194417c"
+      }
+    },
+    {
+      "apk": "9.2.15_64.apk",
+      "versionCode": 11480,
+      "build_id": "6eed123faadc40db0ce825c90162b3aaf42a6d36",
+      "sha256": "1bc5cca8839587ba145baa5730e7343f43ed4947d3c7eafb6625ba2dbf8b1c80",
+      "profile": {
+        "sites": [
+          {
+            "offset": "0x19cd1b0",
+            "instruction": "0xb4003d48"
+          },
+          {
+            "offset": "0x19cb44c",
+            "instruction": "0xb4004a68"
+          },
+          {
+            "offset": "0x19cc2c0",
+            "instruction": "0xb4001d48"
+          }
+        ],
+        "session_query": "0x11e6128",
+        "query_instruction": "0xd10243ff"
+      },
+      "layout": {
+        "notify_stack": "0x198",
+        "notify_scalars": {
+          "seq": "0x20",
+          "client_seq": "0x28",
+          "random": "0x30",
+          "time": "0x40",
+          "server_id": "0x38"
+        },
+        "libcxx_string_view": "0xfdfebc",
+        "record_getter_loads": {
+          "0x0": [
+            "0x19cbe88",
+            "0x19cc2d0",
+            "0x19d8f68",
+            "0x19d8fec",
+            "0x19d9428",
+            "0x19d9bb8",
+            "0x19d9bc8",
+            "0x19d9bd8"
+          ],
+          "0x8": [
+            "0x19d91b8"
+          ],
+          "0x18": [
+            "0x19cb524",
+            "0x19cb544",
+            "0x19cb5fc",
+            "0x19d8f5c"
+          ],
+          "0x40": [
+            "0x19cb6d8",
+            "0x19cb7f0",
+            "0x19cb8a0",
+            "0x19cb8c0",
+            "0x19cb9a8",
+            "0x19d94e4"
+          ],
+          "0xa0": [
+            "0x19cbaf8",
+            "0x19cbce4",
+            "0x19d9998",
+            "0x19da30c"
+          ]
+        },
+        "group_worker": "0x19dd194"
+      }
+    },
+    {
+      "apk": "9.2.20_64.apk",
+      "versionCode": 11650,
+      "build_id": "db7edc294bff66d7b6720d1204a07871b4a57370",
+      "sha256": "846b6709522aa63772a41404a71998b2ecb8d1aa2fb80547f9024c328360cd4c",
+      "profile": {
+        "sites": [
+          {
+            "offset": "0x1b03028",
+            "instruction": "0xb4002e08"
+          },
+          {
+            "offset": "0x1b010f0",
+            "instruction": "0xb4004b28"
+          },
+          {
+            "offset": "0x1b01f7c",
+            "instruction": "0xb4001d48"
+          }
+        ],
+        "session_query": "0x12c1624",
+        "query_instruction": "0xd10243ff"
+      },
+      "layout": {
+        "notify_stack": "0x1a8",
+        "notify_scalars": {
+          "seq": "0x20",
+          "client_seq": "0x28",
+          "random": "0x30",
+          "time": "0x40",
+          "server_id": "0x38"
+        },
+        "libcxx_string_view": "0x10b15ec",
+        "record_getter_loads": {
+          "0x0": [
+            "0x1b01b44",
+            "0x1b01f8c",
+            "0x1b0f9d0",
+            "0x1b0fa28",
+            "0x1b0ff00",
+            "0x1b1069c",
+            "0x1b106ac",
+            "0x1b106bc"
+          ],
+          "0x8": [
+            "0x1b0fc84"
+          ],
+          "0x18": [
+            "0x1b011c8",
+            "0x1b011e8",
+            "0x1b012a0",
+            "0x1b0f9f4"
+          ],
+          "0x40": [
+            "0x1b0137c",
+            "0x1b014b0",
+            "0x1b01560",
+            "0x1b01580",
+            "0x1b01668",
+            "0x1b0ff98"
+          ],
+          "0xa0": [
+            "0x1b017b8",
+            "0x1b019a4",
+            "0x1b104f0",
+            "0x1b10ed4"
+          ]
+        },
+        "group_worker": "0x1b14164"
+      },
+      "traceless_load_helper": "0x1b11b60"
+    },
+    {
+      "apk": "9.2.25_11820.apk",
+      "versionCode": 11820,
+      "build_id": "6ce17e56bc186f007285ddf7dace8f5a0e5b9815",
+      "sha256": "e9662f4b13c29e60be5437590acfa09b70628a414bec7f3816855adceb9e4a37",
+      "profile": {
+        "sites": [
+          {
+            "offset": "0x1b253f0",
+            "instruction": "0xb4002e08"
+          },
+          {
+            "offset": "0x1b234b8",
+            "instruction": "0xb4004b28"
+          },
+          {
+            "offset": "0x1b24344",
+            "instruction": "0xb4001d48"
+          }
+        ],
+        "session_query": "0x12d8190",
+        "query_instruction": "0xd10243ff"
+      },
+      "layout": {
+        "notify_stack": "0x1a8",
+        "notify_scalars": {
+          "seq": "0x20",
+          "client_seq": "0x28",
+          "random": "0x30",
+          "time": "0x40",
+          "server_id": "0x38"
+        },
+        "libcxx_string_view": "0x10c40ec",
+        "record_getter_loads": {
+          "0x0": [
+            "0x1b24354",
+            "0x1b31d94",
+            "0x1b31dec",
+            "0x1b322c4",
+            "0x1b32a60",
+            "0x1b32a70",
+            "0x1b32a80"
+          ],
+          "0x8": [
+            "0x1b32048"
+          ],
+          "0x18": [
+            "0x1b23590",
+            "0x1b235b0",
+            "0x1b23668",
+            "0x1b31db8"
+          ],
+          "0x40": [
+            "0x1b23744",
+            "0x1b23878",
+            "0x1b23928",
+            "0x1b23948",
+            "0x1b23a30",
+            "0x1b3235c"
+          ],
+          "0xa0": [
+            "0x1b23b80",
+            "0x1b23d6c",
+            "0x1b328c0",
+            "0x1b33298"
+          ]
+        },
+        "group_worker": "0x1b36520"
+      }
+    },
+    {
+      "apk": "9.2.27_e4f9a7b3c1d2e5f6a8b9c0d1e2f3a4b5.apk",
+      "versionCode": 12160,
+      "build_id": "6ce17e56bc186f007285ddf7dace8f5a0e5b9815",
+      "sha256": "e9662f4b13c29e60be5437590acfa09b70628a414bec7f3816855adceb9e4a37",
+      "profile": {
+        "sites": [
+          {
+            "offset": "0x1b253f0",
+            "instruction": "0xb4002e08"
+          },
+          {
+            "offset": "0x1b234b8",
+            "instruction": "0xb4004b28"
+          },
+          {
+            "offset": "0x1b24344",
+            "instruction": "0xb4001d48"
+          }
+        ],
+        "session_query": "0x12d8190",
+        "query_instruction": "0xd10243ff"
+      },
+      "layout": {
+        "notify_stack": "0x1a8",
+        "notify_scalars": {
+          "seq": "0x20",
+          "client_seq": "0x28",
+          "random": "0x30",
+          "time": "0x40",
+          "server_id": "0x38"
+        },
+        "libcxx_string_view": "0x10c40ec",
+        "record_getter_loads": {
+          "0x0": [
+            "0x1b24354",
+            "0x1b31d94",
+            "0x1b31dec",
+            "0x1b322c4",
+            "0x1b32a60",
+            "0x1b32a70",
+            "0x1b32a80"
+          ],
+          "0x8": [
+            "0x1b32048"
+          ],
+          "0x18": [
+            "0x1b23590",
+            "0x1b235b0",
+            "0x1b23668",
+            "0x1b31db8"
+          ],
+          "0x40": [
+            "0x1b23744",
+            "0x1b23878",
+            "0x1b23928",
+            "0x1b23948",
+            "0x1b23a30",
+            "0x1b3235c"
+          ],
+          "0xa0": [
+            "0x1b23b80",
+            "0x1b23d6c",
+            "0x1b328c0",
+            "0x1b33298"
+          ]
+        },
+        "group_worker": "0x1b36520"
+      }
+    },
     {
       "apk": "9.2.30_b19fc44e0cae059f.apk",
       "build_id": "403ecace93368ef44fbc6793d66c269320bccaaf",
@@ -2041,7 +2466,7 @@
       }
     },
     {
-      "apk": "Android_9.3.90.43520_64.apk",
+      "apk": "9.3.90.43625_59f33114091efd70.apk",
       "build_id": "5599c763105bacfb5d7014cc80124622a42aaa94",
       "sha256": "772e58fcb646791deb40b90655dc194bbdbd287202e93ebdaa9d442b7d85739a",
       "anchors": {
@@ -2159,8 +2584,149 @@
         ],
         "session_query": "0x17f85f4",
         "query_instruction": "0xd10243ff"
+      },
+      "also_seen_as": "Android_9.3.90.43520_64.apk"
+    },
+    {
+      "apk": "9.3.95.44050_dcfa2460f92279af.apk",
+      "versionCode": 17260,
+      "build_id": "36379943a0dabd635f0d1b77564ad6f186b407e0",
+      "sha256": "470a00e65d878cd78c74c7e7bd749519096bcfa7d9cae589597dd52f48750a46",
+      "profile": {
+        "sites": [
+          {
+            "offset": "0x235b228",
+            "instruction": "0xb40028a8"
+          },
+          {
+            "offset": "0x2358f58",
+            "instruction": "0xb40048a8"
+          },
+          {
+            "offset": "0x2359d94",
+            "instruction": "0xb4001e28"
+          }
+        ],
+        "session_query": "0x1858874",
+        "query_instruction": "0xd10243ff"
+      },
+      "layout": {
+        "notify_stack": "0x1b8",
+        "notify_scalars": {
+          "seq": "0x20",
+          "client_seq": "0x28",
+          "random": "0x30",
+          "time": "0x40",
+          "server_id": "0x38"
+        },
+        "libcxx_string_view": "0x1613a70",
+        "record_getter_loads": {
+          "0x0": [
+            "0x2359da4",
+            "0x2369014",
+            "0x236912c",
+            "0x236965c",
+            "0x2369f68",
+            "0x2369f78",
+            "0x2369f88"
+          ],
+          "0x8": [
+            "0x23692dc"
+          ],
+          "0x18": [
+            "0x2359028",
+            "0x2359048",
+            "0x2359100",
+            "0x23690ac"
+          ],
+          "0x40": [
+            "0x23591c8",
+            "0x2359394",
+            "0x2359490",
+            "0x23696ac",
+            "0x236a9b4"
+          ],
+          "0xa0": [
+            "0x23595e0",
+            "0x23597c0",
+            "0x2369d38",
+            "0x236a880"
+          ]
+        },
+        "group_worker": "0x236dc84"
       }
     },
+    {
+      "apk": "9.5.0.44475_2d0c2ae3da7f5e18.apk",
+      "versionCode": 17430,
+      "build_id": "f921250e92656703c8a3a131cdbd16431d315c60",
+      "sha256": "6b1efc041941c139939aa9c3669439d9c0d31704c2bcdbabca7cea7f02c72cbe",
+      "profile": {
+        "sites": [
+          {
+            "offset": "0x24f6da8",
+            "instruction": "0xb4002928"
+          },
+          {
+            "offset": "0x24f4aa8",
+            "instruction": "0xb4004948"
+          },
+          {
+            "offset": "0x24f5914",
+            "instruction": "0xb4001948"
+          }
+        ],
+        "session_query": "0x19c1658",
+        "query_instruction": "0xd10243ff"
+      },
+      "layout": {
+        "notify_stack": "0x1b8",
+        "notify_scalars": {
+          "seq": "0x20",
+          "client_seq": "0x28",
+          "random": "0x30",
+          "time": "0x40",
+          "server_id": "0x38"
+        },
+        "libcxx_string_view": "0x1748b60",
+        "record_getter_loads": {
+          "0x0": [
+            "0x24f5924",
+            "0x2504cb8",
+            "0x2504db0",
+            "0x25052a0",
+            "0x2505b84",
+            "0x2505b94",
+            "0x2505ba4"
+          ],
+          "0x8": [
+            "0x2504f44"
+          ],
+          "0x18": [
+            "0x24f4b78",
+            "0x24f4b98",
+            "0x24f4c50",
+            "0x2504d14"
+          ],
+          "0x40": [
+            "0x24f4d28",
+            "0x24f4ef4",
+            "0x24f4ff0",
+            "0x25052c0",
+            "0x25065d0"
+          ],
+          "0xa0": [
+            "0x24f5140",
+            "0x24f5324",
+            "0x250594c",
+            "0x25064d8"
+          ]
+        },
+        "group_worker": "0x25098c4"
+      }
+    }
+  ],
+  "additional_kernels": [
     {
       "build_id": "c9a571fbedb8ff0ae05ebd1ef89047a6bb8943a7",
       "sha256": "0f5e4899f146748b3b344fc45699fcc1b2016de85321660f79b69ba9448eeeed",
@@ -2282,10 +2848,8 @@
         "query_instruction": "0xd10243ff"
       },
       "apk": "Android_9.3.95.43945_64.apk",
-      "resolution": "runtime scan/cache (not in KERNEL_PROFILES)"
-    }
-  ],
-  "additional_kernels": [
+      "version": "9.3.95.43945"
+    },
     {
       "apk": "tim_4.1.0.4050.apk",
       "version": "TIM 4.1.0.4050",
