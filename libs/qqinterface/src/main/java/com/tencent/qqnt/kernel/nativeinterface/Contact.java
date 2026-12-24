@@ -1,6 +1,5 @@
 package com.tencent.qqnt.kernel.nativeinterface;
 
-
 public final class Contact {
     int chatType;
     String guildId;

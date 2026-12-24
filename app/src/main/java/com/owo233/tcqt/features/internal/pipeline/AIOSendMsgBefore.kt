@@ -8,6 +8,7 @@ import com.owo233.tcqt.core.hook.hookBefore
 import com.owo233.tcqt.core.reflect.findMethod
 import com.tencent.qqnt.kernel.nativeinterface.IKernelMsgService
 import com.tencent.qqnt.kernel.nativeinterface.MsgElement
+import com.tencent.qqnt.kernelpublic.nativeinterface.Contact
 
 @RegisterAction
 object AIOSendMsgBefore : InfraTask(
@@ -26,14 +27,15 @@ object AIOSendMsgBefore : InfraTask(
             name = "sendMsg"
         }.hookBefore { param ->
             val elements = param.args[2] as ArrayList<MsgElement>
-            activeDecorators.forEach {
-                it.onSend(elements)
-            }
+            val contact = param.args[1] as? Contact
+                ?: throw IllegalStateException("不支持 9.0.70 以下的宿主版本，请更新宿主版本到 9.0.70 及以上")
+
+            activeDecorators.forEach { it.onSend(contact, elements) }
         }
     }
 }
 
 fun interface OnAIOSendMsgBefore : PipelineDecorator {
 
-    fun onSend(elements: ArrayList<MsgElement>)
+    fun onSend(contact: Contact, elements: ArrayList<MsgElement>)
 }

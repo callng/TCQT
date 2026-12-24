@@ -18,7 +18,9 @@ import com.owo233.tcqt.features.internal.pipeline.OnAIOSendMsgBefore
 import com.tencent.qqnt.kernel.nativeinterface.FileElement
 import com.tencent.qqnt.kernel.nativeinterface.IQQNTWrapperSession
 import com.tencent.qqnt.kernel.nativeinterface.MsfRspInfo
+import com.tencent.qqnt.kernel.nativeinterface.MsgConstant
 import com.tencent.qqnt.kernel.nativeinterface.MsgElement
+import com.tencent.qqnt.kernelpublic.nativeinterface.Contact
 import java.io.File
 
 @RegisterAction
@@ -45,19 +47,21 @@ object RenameBaseApk : Feature(
         hookFile()
     }
 
-    override fun onSend(elements: ArrayList<MsgElement>) {
+    override fun onSend(contact: Contact, elements: ArrayList<MsgElement>) {
+        val isGroup = contact.chatType == MsgConstant.KCHATTYPEGROUP
+
         elements.mapNotNull { it.fileElement }
             .filter { it.fileName?.endsWith(".apk", options.isFlagEnabled(1)) == true }
             .forEach { fileElement ->
                 val filePath = fileElement.filePath
+                if (filePath.isNullOrEmpty() || !File(filePath).exists()) return@forEach
 
-                if (!filePath.isNullOrEmpty() && File(filePath).exists()) {
-                    fileElement.fileName = if (options.isFlagEnabled(0)) {
-                        getFormattedFileNameByPath(filePath)
-                    } else {
-                        replaceApkExtension(fileElement.fileName)
-                    }
+                val baseName = if (options.isFlagEnabled(0)) {
+                    getFormattedFileNameByPath(filePath)
+                } else {
+                    replaceApkExtension(fileElement.fileName)
                 }
+                fileElement.fileName = if (isGroup) "$baseName.rename" else baseName
             }
     }
 
