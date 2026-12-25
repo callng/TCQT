@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.owo233.tcqt.core.action.ActionUiType
 import com.owo233.tcqt.core.config.ModuleThemeMode
+import com.owo233.tcqt.core.config.StreakPlan
 import com.owo233.tcqt.core.env.HookEnv
 import com.owo233.tcqt.core.env.PlatformTools
 import com.owo233.tcqt.core.env.TCQTBuild
@@ -371,6 +372,11 @@ private fun LazyListScope.featureDetail(
         }
     }
     if (item.initReady) {
+        if (item.key == StreakPlan.KEY) {
+            item(key = "streak_controls") {
+                StreakControls(item, viewModel)
+            }
+        }
         val fieldCount = item.optionGroups.size + item.sliders.size + item.textAreas.size
         if (fieldCount > 0) settingsGroupTitle("选项")
         itemsIndexed(item.optionGroups, key = { _, group -> "option:${group.key}" }) { index, group ->
@@ -400,6 +406,9 @@ private fun LazyListScope.featureDetail(
                     }
                     area.isColor -> ColorPreference(area = area) { viewModel.setTextValue(area.key, it) }
                     area.isContactPicker -> ContactPickerPreference(area = area) { viewModel.openContactPicker(area.key) }
+                    area.key == StreakPlan.TIME -> StreakTimePreference(area.value) {
+                        viewModel.setTextValue(area.key, it)
+                    }
                     else -> {
                         Box(Modifier.padding(16.dp)) {
                             FeatureTextArea(area, repositionKey = Unit) { viewModel.setTextValue(area.key, it) }
