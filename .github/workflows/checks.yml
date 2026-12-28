@@ -2,8 +2,7 @@ name: Regression checks
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -31,7 +30,7 @@ jobs:
         shell: bash
         run: bash tools/prepare-android-sdk.sh
       - name: Run regression gates
-        run: ./gradlew :libs:core:test :libs:processor:test :app:testXposedDebugUnitTest :app:lintXposedDebug :app:lintZygiskDebug :app:assembleDebug --configuration-cache --refresh-dependencies --info --stacktrace
+        run: ./gradlew :libs:core:test :libs:processor:test :app:testXposedDebugUnitTest :app:testZygiskDebugUnitTest :app:lintXposedDebug :app:lintZygiskDebug :app:assembleDebug --configuration-cache --refresh-dependencies --info --stacktrace
       - name: Verify debug packages
         run: |
           python3 tools/verify-packages.py app/build/outputs/apk/xposed/debug/*.apk app/build/outputs/zygisk/debug/*.zip
