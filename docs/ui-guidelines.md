@@ -131,6 +131,9 @@ KernelSU WebUI 显式启用 `enableEdgeToEdge(true)`，保持系统栏可见，�
   查看源代码打开项目仓库。「获取更新」和「反馈问题」点击后弹窗选择 GitHub 或 Telegram。
   获取更新对应 GitHub CI 工作流和 Telegram CI 频道，反馈问题对应 GitHub Issues 和 Telegram 群组。
   其下提供独立「Telegram 群组」入口。
+  连续点击 5 次「构建时间」打开 Telegram 入群验证弹窗，单次间隔不超过 800 毫秒。
+  用 GlassTextField 输入或粘贴 8 位数字挑战码，保留前导零。输满后离线显示 6 位验证码并启用复制，
+  不满 8 位时隐藏结果并禁用复制。未配置密钥的构建不显示示例码。
   关于页不显示图标，名称与版本居中，保留连续 Preference 分组。
   背景采用 OS3 着色器与粉、紫、蓝循环配色；色块持续移动，离开前台暂停，
   关于页中央项目名取其背后的同一渐变，使用参考项目的浅／深色混色参数填充字形，随背景同步变色；
@@ -204,7 +207,7 @@ KernelSU WebUI 显式启用 `enableEdgeToEdge(true)`，保持系统栏可见，�
 
 独立 Debug 预览 `SettingsAboutPreviewActivity` 可用 `summary`、`dialog`、`dark`、`monet`、
 `fontScale`、`landscape`、`item` Intent 参数展示合成数据，`aboutAction` 可传 `Updates` 或 `Feedback`
-预览关于页的去向弹窗，`search`、`query`、`options` 用于输入与多选行预览，
+预览关于页的去向弹窗，`groupCode` 直接预览入群验证码弹窗，`search`、`query`、`options` 用于输入与多选行预览，
 `json` 展示实际消息 JSON 查看器，`query` 可指定其初始搜索词；均不读写宿主设置；
 `ChatGroupsPreviewActivity` 提供聊天文件夹预览。预览不能代替真实导航、IME 和宿主回调验收。
 需要切换应用设置、主题或操作 UI 状态时由用户手动完成；安装、启动预览、截图和日志采集由工具执行。

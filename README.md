@@ -21,6 +21,8 @@
 | 系统版本   | LSPosed：Android 8.1 ~ 17；Zygisk：Android 13 ~ 17  |
 | 框架支持   | LSPosed（默认）；也可通过 Zygisk 注入运行（见下文） |
 
+**Telegram 入群验证**　点击群内「私聊验证」获取 8 位挑战码。打开模块设置 → 关于 TCQT，连续点击 5 次「构建时间」，输入挑战码，将生成的 6 位验证码私发给机器人。[机器人部署与构建配置](telegram-bot/README.md)
+
 ---
 
 ##  Zygisk 模式（可选）

@@ -1,0 +1,18 @@
+[Unit]
+Description=TCQT Telegram group verification
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=tcqt-gate
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/tcqt-gate
+EnvironmentFile=/etc/tcqt-gate.env
+ExecStart=/usr/bin/python3 -B /opt/tcqt-gate/bot.py
+Restart=on-failure
+RestartSec=10
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

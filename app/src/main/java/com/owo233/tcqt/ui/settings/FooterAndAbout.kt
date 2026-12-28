@@ -1,5 +1,6 @@
 package com.owo233.tcqt.ui.settings
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,14 +9,31 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.owo233.tcqt.core.env.TCQTBuild
+import com.owo233.tcqt.core.env.copyToClipboard
+import com.owo233.tcqt.core.verification.GroupCode
 import com.owo233.tcqt.ui.component.ActionButton
 import com.owo233.tcqt.ui.component.AdaptiveContent
 import com.owo233.tcqt.ui.component.PreferenceSegment
@@ -27,6 +45,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.material.GlassShape
@@ -107,12 +126,27 @@ internal fun LazyListScope.aboutPage(
     }
     settingsGroupTitle("构建与运行")
     item(key = "about_build_time") {
+        var taps by remember { mutableIntStateOf(0) }
+        var lastTap by remember { mutableLongStateOf(0L) }
+        var showCode by rememberSaveable { mutableStateOf(false) }
         PreferenceSegment(first = true, last = false) {
             BasicComponent(
                 title = "构建时间",
                 summary = TCQTBuild.BUILD_TIME,
                 insideMargin = SettingsRowPadding,
+                onClick = {
+                    val now = SystemClock.elapsedRealtime()
+                    taps = if (now - lastTap <= 800) taps + 1 else 1
+                    lastTap = now
+                    if (taps == 5) {
+                        taps = 0
+                        showCode = true
+                    }
+                },
             )
+        }
+        if (showCode) {
+            GroupCodeDialog(onDismiss = { showCode = false })
         }
     }
     item(key = "about_build_type") {
@@ -142,6 +176,62 @@ internal fun LazyListScope.aboutPage(
             )
         }
     }
+}
+
+@Composable
+internal fun GroupCodeDialog(onDismiss: () -> Unit) {
+    val title = "Telegram 入群验证"
+    if (TCQTBuild.GROUP_CODE_KEY.isEmpty()) {
+        TCQTAlertDialog(
+            title = title,
+            text = { Text("此版本未配置入群验证码，请使用已配置的发行版。") },
+            onDismissRequest = onDismiss,
+            confirmButton = { ActionButton(onClick = onDismiss) { Text("关闭") } },
+        )
+        return
+    }
+    val context = LocalContext.current
+    val field = rememberTextFieldState()
+    val challenge = field.text.toString()
+    val key = remember { TCQTBuild.GROUP_CODE_KEY.hexToByteArray() }
+    val code = remember(challenge) {
+        if (challenge.length == GroupCode.CHALLENGE_LENGTH) GroupCode.generate(key, challenge) else ""
+    }
+    TCQTAlertDialog(
+        title = title,
+        onDismissRequest = onDismiss,
+        text = {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                GlassTextField(
+                    state = field,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "机器人发来的 8 位挑战码",
+                    useLabelAsPlaceholder = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    inputTransformation = InputTransformation {
+                        if (length > GroupCode.CHALLENGE_LENGTH || asCharSequence().any { it !in '0'..'9' }) {
+                            revertAllChanges()
+                        }
+                    },
+                )
+                if (code.isNotEmpty()) {
+                    Text(
+                        text = code,
+                        modifier = Modifier.padding(top = 12.dp),
+                        style = MiuixTheme.textStyles.title1.copy(fontFamily = FontFamily.Monospace),
+                        color = MiuixTheme.colorScheme.primary,
+                    )
+                }
+            }
+        },
+        dismissButton = { ActionButton(onClick = onDismiss) { Text("关闭") } },
+        confirmButton = {
+            ActionButton(enabled = code.isNotEmpty(), onClick = { context.copyToClipboard(code) }) {
+                Text("复制验证码")
+            }
+        },
+    )
 }
 
 @Composable

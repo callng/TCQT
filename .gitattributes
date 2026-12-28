@@ -1,1 +1,2 @@
 tools/collect-host-memory.sh text eol=lf
+telegram-bot/*.service text eol=lf

@@ -46,6 +46,7 @@ import com.owo233.tcqt.ui.component.UiScene
 import com.owo233.tcqt.ui.component.horizontalSafePadding
 import com.owo233.tcqt.ui.settings.AboutDestinationDialog
 import com.owo233.tcqt.ui.settings.AboutLinkAction
+import com.owo233.tcqt.ui.settings.GroupCodeDialog
 import com.owo233.tcqt.ui.settings.CategoryCard
 import com.owo233.tcqt.ui.settings.EmptyStateCard
 import com.owo233.tcqt.ui.settings.FeatureSummaryCard
@@ -204,6 +205,8 @@ class SettingsAboutPreviewActivity : ComponentActivity() {
                                         onTelegramClick = {},
                                     )
                                 }
+                                var groupCode by remember { mutableStateOf(intent.getBooleanExtra("groupCode", false)) }
+                                if (groupCode) GroupCodeDialog(onDismiss = { groupCode = false })
                                 val initialItem = intent.getIntExtra("item", 0)
                                 // A restored list and its header must start at the same scroll position.
                                 val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState(

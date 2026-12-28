@@ -52,6 +52,13 @@ app/zygisk/release/
 *.p12
 local.properties
 
+# Telegram group verification
+telegram-bot/group.key
+telegram-bot/config.ini
+telegram-bot/*.sqlite3*
+telegram-bot/.env
+telegram-bot/__pycache__/
+
 # --- Kotlin ---
 .kotlin/
 *.kotlin_module

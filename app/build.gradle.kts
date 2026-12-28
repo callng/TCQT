@@ -43,6 +43,12 @@ val kotlinJvmTarget =
     rootProject.extra["kotlinJvmTarget"] as JvmTarget
 
 val keystorePath: String? = System.getenv("KEYSTORE_PATH")
+val groupCodeKey = providers.environmentVariable("TCQT_GROUP_KEY")
+    .orElse(providers.fileContents(rootProject.layout.projectDirectory.file("telegram-bot/group.key")).asText)
+    .orElse("").get().trim()
+require(groupCodeKey.isEmpty() || groupCodeKey.matches(Regex("[0-9a-fA-F]{64}"))) {
+    "TCQT_GROUP_KEY must be 32 bytes encoded as 64 hex digits"
+}
 
 val buildTimeDir =
     layout.buildDirectory.dir("generated/source/buildtime/main")
@@ -116,6 +122,7 @@ extensions.configure<ApplicationExtension> {
         buildConfigField("String", "OPEN_UPDATES", "\"https://github.com/callng/TCQT/actions/workflows/android_ci.yml\"")
         buildConfigField("String", "TG_CHANNEL", "\"citcqt\"")
         buildConfigField("String", "TG_GROUP", "\"astcqt\"")
+        buildConfigField("String", "GROUP_CODE_KEY", "\"$groupCodeKey\"")
     }
 
     val releaseSigning = signingConfigs.create("release") {

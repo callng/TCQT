@@ -1,0 +1,664 @@
+import asyncio
+import threading
+import json
+import os
+from email.utils import formatdate
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import urllib3
+from urllib3.contrib.socks import SOCKSProxyManager
+
+from bot import Telegram, main, serve
+from gate import Gate, TelegramError, group_code
+
+KEY = b"12345678901234567890123456789012"
+GROUP = -1001234567890
+OWNER = 81
+USER = 42
+NOW = 1_111_111_100
+
+
+class GroupCodeTest(unittest.TestCase):
+    def test_matches_android_including_leading_zeroes(self):
+        for challenge, expected in (
+            ("72918463", "836216"), ("19384726", "674017"), ("99999999", "515689"),
+            ("00000000", "372129"), ("00000008", "009531"), ("00123456", "612641"),
+        ):
+            self.assertEqual(group_code(KEY, challenge), expected)
+
+
+class FakeTelegram:
+    def __init__(self):
+        self.calls = []
+        self.members = {OWNER: {"status": "creator"}}
+        self.blocked = set()
+
+    def __call__(self, method, **params):
+        self.calls.append((method, params))
+        uid = params.get("user_id")
+        if method == "getChatMember":
+            return self.members.get(uid, {"status": "member"})
+        if method == "restrictChatMember":
+            if params["permissions"]["can_send_messages"]:
+                self.members[uid] = {"status": "member"}
+            else:
+                self.members[uid] = {"status": "restricted", "is_member": True}
+        if method == "sendMessage":
+            if params["chat_id"] in self.blocked:
+                raise TelegramError("bot can't initiate conversation", 403)
+            return {"message_id": len(self.calls)}
+        return True
+
+    def params(self, name):
+        return [args for method, args in self.calls if method == name]
+
+
+class GateTest(unittest.TestCase):
+    def setUp(self):
+        self.api = FakeTelegram()
+        self.now = NOW
+        self.api.now = lambda: self.now
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        self.seq = 0
+        numbers = patch("gate.secrets.randbelow", side_effect=iter(range(8, 100)))
+        numbers.start()
+        self.addCleanup(numbers.stop)
+
+    def drain(self):
+        async def run():
+            self.gate.receive([])
+            for uid in self.gate.ready():
+                await self.gate.handle(uid)
+            await self.gate.flush()
+        asyncio.run(run())
+
+    def update(self, **data):
+        self.seq += 1
+        event = {"update_id": self.seq, **data}
+        self.gate.receive([event])
+        self.drain()
+        return event
+
+    def membership(self, old="left", new="member", uid=USER, chat=GROUP, bot=False, actor=None, **source):
+        user = {"id": uid, "is_bot": bot, "first_name": "<A&B>"}
+        return self.update(chat_member={
+            **source,
+            "chat": {"id": chat}, "date": self.now, "from": {"id": actor or uid},
+            "old_chat_member": {"status": old, "user": user, "is_member": old == "restricted"},
+            "new_chat_member": {"status": new, "user": user, "is_member": new == "restricted"},
+        })
+
+    def message(self, text, uid=USER, group=False):
+        return self.update(message={
+            "chat": {"id": GROUP if group else uid, "type": "supergroup" if group else "private"},
+            "from": {"id": uid, "is_bot": False, "first_name": "<A&B>"},
+            "text": text, "message_id": self.seq + 100, "date": self.now,
+        })
+
+    def test_bot_requires_direct_add_by_owner_or_admin(self):
+        self.api.members[50] = {"status": "administrator"}
+        self.membership(bot=True, uid=101, actor=OWNER)
+        self.membership(bot=True, uid=102, actor=50)
+        self.membership(bot=True, uid=103, actor=USER)
+        self.membership(bot=True, uid=104)
+        self.membership(bot=True, uid=105, actor=OWNER, via_join_request=True)
+        self.membership(bot=True, uid=106, actor=50, invite_link={"name": "Test"})
+        self.membership("member", "left", bot=True, uid=103)
+        self.assertEqual([p["user_id"] for p in self.api.params("unbanChatMember")], [103, 104, 105, 106])
+        self.assertFalse(self.api.params("sendMessage"))
+        self.assertFalse(self.api.params("banChatMember"))
+        self.membership(actor=OWNER)
+        self.assertIsNotNone(self.gate.pending(USER))
+
+    def test_first_dm_blocked_deep_link_success_cleanup(self):
+        self.api.blocked.add(USER)
+        self.membership()
+        self.assertEqual(self.api.calls[0][0], "restrictChatMember")
+        self.assertFalse(any(self.api.calls[0][1]["permissions"].values()))
+        reminder = self.api.params("sendMessage")[0]
+        self.assertEqual(reminder["chat_id"], GROUP)
+        self.assertNotIn("00000008", reminder["text"])
+        self.assertNotIn("009531", reminder["text"])
+        self.assertIn("&lt;A&amp;B&gt;", reminder["text"])
+        self.assertEqual(reminder["reply_markup"]["inline_keyboard"][0][0]["url"],
+                         "https://t.me/TestBot?start=verify")
+        self.assertIsNone(self.gate.pending(USER)["prompt"])
+        self.api.blocked.clear()
+        self.message("/start verify")
+        self.assertIn("构建时间", self.api.params("sendMessage")[-1]["text"])
+        self.assertIn("<code>00000008</code>", self.api.params("sendMessage")[-1]["text"])
+        row = self.gate.pending(USER)
+        self.now += 599
+        msg = self.message("009531")["message"]
+        self.assertTrue(all(self.api.params("restrictChatMember")[-1]["permissions"].values()))
+        self.assertIsNone(self.gate.pending(USER))
+        self.assertEqual(self.api.params("deleteMessages"), [
+            {"chat_id": USER, "message_ids": [row["prompt"], msg["message_id"]]},
+            {"chat_id": GROUP, "message_ids": [row["reminder"]]},
+        ])
+        self.assertIn("验证通过，用时 599 秒", self.api.params("sendMessage")[-2]["text"])
+        self.message("009531")
+        self.assertEqual(len(self.api.params("restrictChatMember")), 2)
+
+    def test_simultaneous_joins_redraw_duplicate_and_isolate_answers(self):
+        with patch("gate.secrets.randbelow", side_effect=[8, 8, 72918463]):
+            self.membership()
+            self.membership(uid=52)
+        self.assertEqual(self.gate.pending(52)["challenge"], "72918463")
+        self.message("009531", uid=52)
+        self.assertEqual(self.gate.pending(52)["remaining"], 2)
+        self.message("009531")
+        self.message("836216", uid=52)
+        self.assertIsNone(self.gate.pending(USER))
+        self.assertIsNone(self.gate.pending(52))
+
+    def test_reopen_and_restart_keep_session_rejoin_replaces_it(self):
+        self.membership()
+        self.assertIn("4.1.0 r793", self.api.params("sendMessage")[-1]["text"])
+        self.message("00000008")
+        self.assertEqual(self.gate.pending(USER)["remaining"], 3)
+        self.message("000000")
+        self.assertIn("00000008", self.api.params("sendMessage")[-1]["text"])
+        self.assertIn("4.1.0 r793", self.api.params("sendMessage")[-1]["text"])
+        self.now += 100
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        self.message("/start verify")
+        prompt = self.api.params("sendMessage")[-1]["text"]
+        self.assertIn("4.1.0 r793", prompt)
+        self.assertIn("00000008", prompt)
+        self.assertIn("还可尝试 2 次", prompt)
+        self.assertEqual(self.gate.pending(USER)["deadline"], NOW + 600)
+        self.membership("restricted", "left")
+        self.membership()
+        self.assertEqual(self.gate.pending(USER)["challenge"], "00000009")
+        self.message("009531")
+        self.assertEqual(self.gate.pending(USER)["remaining"], 2)
+        self.message("633208")
+        self.assertIsNone(self.gate.pending(USER))
+
+    def test_upgrade_keeps_previous_deadline_attempts_and_group_reminder(self):
+        self.db.executescript(f"""
+            DROP TABLE pending;
+            CREATE TABLE pending (uid INTEGER PRIMARY KEY, joined INTEGER, deadline INTEGER,
+                remaining INTEGER, cooldown INTEGER, reminder INTEGER, prompt INTEGER);
+            INSERT INTO pending VALUES ({USER}, {NOW - 500}, {NOW + 100}, 1, 90, 123, 234);
+            INSERT INTO pending VALUES (51, {NOW - 800}, {NOW - 200}, 3, 300, 567, NULL);
+            UPDATE settings SET next_update = 12;
+        """)
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        asyncio.run(self.gate.handle(USER))
+        self.assertEqual(self.db.execute("SELECT next_update FROM settings").fetchone()[0], 12)
+        self.assertEqual(len(self.api.params("sendMessage")), 1)
+        self.assertIn("00000008", self.api.params("sendMessage")[0]["text"])
+        row = self.gate.pending(USER)
+        self.assertEqual((row["deadline"], row["remaining"], row["cooldown"], row["reminder"]),
+                         (NOW + 100, 1, 90, 123))
+        self.assertEqual(self.api.params("deleteMessages"), [{"chat_id": USER, "message_ids": [234]}])
+        self.seq = 11
+        self.message("009531")
+        self.assertIsNone(self.gate.pending(USER))
+
+    def test_three_failures_replay_restart_and_rejoin(self):
+        self.membership()
+        self.message("12345")
+        wrong = self.message("000000")
+        self.gate.receive([wrong])
+        self.drain()
+        self.assertEqual(self.gate.pending(USER)["remaining"], 2)
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        self.message("000000")
+        self.assertEqual(self.gate.pending(USER)["remaining"], 1)
+        self.message("000000")
+        self.assertIsNone(self.gate.pending(USER))
+        self.assertEqual(self.api.params("banChatMember"),
+                         [{"chat_id": GROUP, "user_id": USER, "until_date": NOW + 300}])
+        self.now += 290
+        self.membership()
+        self.assertIsNone(self.gate.pending(USER))
+        self.assertEqual(len(self.api.params("unbanChatMember")), 1)
+        self.now += 10
+        self.drain()
+        self.membership()
+        self.assertEqual(self.gate.pending(USER)["remaining"], 3)
+
+    def test_timeout_no_ban_even_after_restart(self):
+        self.membership()
+        self.now += 599
+        self.drain()
+        self.assertIsNotNone(self.gate.pending(USER))
+        self.now += 1
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        self.drain()
+        self.assertEqual(self.api.params("unbanChatMember"),
+                         [{"chat_id": GROUP, "user_id": USER, "only_if_banned": False}])
+        self.assertFalse(self.api.params("banChatMember"))
+        self.membership()
+        self.assertEqual(self.gate.pending(USER)["deadline"], NOW + 1200)
+
+    def test_correct_response_too_late_at_exact_deadline(self):
+        self.membership()
+        self.now = NOW + 600
+        self.message("009531")
+        self.assertIsNone(self.gate.pending(USER))
+        self.assertEqual(len(self.api.params("unbanChatMember")), 1)
+
+    def test_live_owner_only_and_rule_snapshot(self):
+        self.api.members[50] = {"status": "administrator", "can_restrict_members": True}
+        self.message("/disable", 50)
+        self.message("/disable", OWNER, group=True)
+        self.membership()
+        self.message("/timeout 90", OWNER)
+        self.message("/attempts 1", OWNER)
+        self.message("/cooldown 0", OWNER)
+        self.message("/cooldown 15", OWNER)
+        self.message("/attempts 0", OWNER)
+        self.assertEqual(self.gate.pending(USER)["deadline"], NOW + 600)
+        self.assertEqual(self.gate.pending(USER)["remaining"], 3)
+        self.membership(uid=51)
+        self.assertEqual(self.gate.pending(51)["deadline"], NOW + 90)
+        self.message("000000", uid=51)
+        self.assertIsNone(self.gate.pending(51))
+        self.assertEqual(self.api.params("unbanChatMember")[0]["user_id"], 51)
+        self.assertFalse(self.api.params("banChatMember"))
+        self.message("/disable", OWNER)
+        self.api.members[OWNER] = {"status": "administrator"}
+        self.message("/enable", OWNER)
+        self.membership(uid=52)
+        self.assertIsNone(self.gate.pending(52))
+        self.api.members[50] = {"status": "creator"}
+        self.message("/enable", 50)
+        self.membership(uid=52)
+        self.assertIsNotNone(self.gate.pending(52))
+
+    def test_isolation_leave_and_manual_ban(self):
+        self.membership(chat=-123)
+        self.membership(new="administrator")
+        self.assertFalse(self.api.calls)
+        self.membership()
+        self.membership("member", "restricted")
+        self.message("009531", uid=52)
+        self.message("009531", group=True)
+        self.assertEqual(len(self.api.params("restrictChatMember")), 1)
+        self.assertEqual(self.api.params("deleteMessages")[-1]["chat_id"], GROUP)
+        self.membership("restricted", "left")
+        self.assertIsNone(self.gate.pending(USER))
+        self.membership()
+        self.api.members[USER] = {"status": "kicked"}
+        self.now += 600
+        self.drain()
+        self.assertFalse(self.api.params("unbanChatMember"))
+
+    def group_event(self, mid, sent=NOW, uid=USER, **extra):
+        self.seq += 1
+        return {"update_id": self.seq, "message": {
+            "chat": {"id": GROUP, "type": "supergroup"}, "from": {"id": uid, "is_bot": False},
+            "date": sent, "message_id": mid, **extra,
+        }}
+
+    def test_early_flood_across_batches_and_restart_only_deletes_this_members_new_messages(self):
+        self.gate.receive([
+            self.group_event(40, NOW - 1, text="earlier"),
+            self.group_event(41, uid=52, text="unrelated"),
+            self.group_event(42, new_chat_members=[{"id": USER}]),
+            self.group_event(43, sender_chat={"id": -99}),
+        ])
+        for start in (1000, 1100, 1200):
+            self.gate.receive([self.group_event(i, photo=[{"file_id": "no-body-stored"}])
+                               for i in range(start, min(1251, start + 100))])
+        self.assertNotIn("no-body-stored", str(list(self.db.iterdump())))
+        self.assertFalse(self.api.params("deleteMessages"))
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        self.membership()
+        batches = self.api.params("deleteMessages")
+        self.assertEqual([len(row["message_ids"]) for row in batches], [100, 100, 51])
+        self.assertTrue(all(row["chat_id"] == GROUP for row in batches))
+        self.assertEqual([i for row in batches for i in row["message_ids"]], list(range(1000, 1251)))
+        self.now += 86401
+        self.gate.prune()
+        self.assertEqual(self.db.execute("SELECT count(*) FROM group_messages").fetchone()[0], 0)
+
+    def test_verification_boundary_delayed_edits_and_rejoin(self):
+        self.membership()
+        self.now += 8
+        before = self.group_event(800, self.now)
+        self.seq += 1
+        answer = {"update_id": self.seq, "message": {
+            "from": {"id": USER, "is_bot": False, "first_name": "Tester"},
+            "date": self.now, "chat": {"id": USER, "type": "private"}, "message_id": 7, "text": "009531",
+        }}
+        self.gate.receive([before, answer, self.group_event(801, self.now, text="verified")])
+        self.drain()
+        self.assertIsNone(self.gate.pending(USER))
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        edit = self.group_event(802, NOW + 4, caption="edited")
+        edit["edited_message"] = edit.pop("message")
+        self.gate.receive([edit, self.group_event(803, NOW + 5), self.group_event(804, NOW + 9)])
+        self.drain()
+        self.now += 10
+        self.membership()
+        self.gate.receive([self.group_event(805, self.now, sticker={}), self.group_event(806, NOW + 12)])
+        self.drain()
+        deleted = [mid for p in self.api.params("deleteMessages") for mid in p["message_ids"] if mid >= 800]
+        self.assertEqual(deleted, [800, 802, 803, 805])
+
+    def test_failed_deletion_survives_leave_restart_and_rate_limit(self):
+        self.membership()
+        self.gate.receive([self.group_event(800, NOW)])
+        with patch.object(self.gate, "api", side_effect=TelegramError("slow down", 429, 17)):
+            with self.assertLogs(level="WARNING"):
+                asyncio.run(self.gate.flush())
+        self.now += 1
+        self.membership("restricted", "left")
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        self.now += 15
+        self.gate.receive([self.group_event(801, NOW)])
+        self.drain()
+        self.assertFalse(any(i >= 800 for p in self.api.params("deleteMessages") for i in p["message_ids"]))
+        self.now += 1
+        with patch.object(self.gate, "api", side_effect=TelegramError("network")):
+            with self.assertLogs(level="WARNING"):
+                asyncio.run(self.gate.flush())
+        self.now += 3
+        self.drain()
+        self.assertEqual(sorted(self.api.params("deleteMessages")[-1]["message_ids"]), [800, 801])
+        self.assertFalse(self.db.execute("SELECT * FROM group_messages").fetchall())
+
+    def test_deletion_bad_message_does_not_block_others(self):
+        self.membership()
+        self.gate.receive([self.group_event(i) for i in range(700, 709)])
+
+        def reject_one(method, **params):
+            if 705 in params["message_ids"]:
+                raise TelegramError("not deletable", 400)
+            return self.api(method, **params)
+
+        with patch.object(self.gate, "api", side_effect=reject_one), self.assertLogs(level="WARNING"):
+            asyncio.run(self.gate.flush())
+        self.assertEqual([i for p in self.api.params("deleteMessages") for i in p["message_ids"]],
+                         [700, 701, 702, 703, 704, 706, 707, 708])
+
+    def test_leave_before_mute_still_cleans_ads(self):
+        self.gate.receive([self.group_event(500)])
+        with patch.object(self.gate, "api", side_effect=TelegramError("user gone", 400)):
+            with self.assertLogs(level="WARNING"):
+                self.seq += 1
+                self.gate.receive([self.join_event(self.seq, USER)])
+                asyncio.run(self.gate.handle(USER))
+        self.gate.receive([self.group_event(501)])
+        self.drain()
+        self.assertEqual(self.api.params("deleteMessages"), [{"chat_id": GROUP, "message_ids": [500, 501]}])
+        self.assertIsNone(self.gate.pending(USER))
+
+    def join_event(self, seq, uid):
+        user = {"id": uid, "first_name": "Tester", "is_bot": False}
+        return {"update_id": seq, "chat_member": {
+            "chat": {"id": GROUP}, "date": NOW, "from": user,
+            "old_chat_member": {"status": "left", "user": user},
+            "new_chat_member": {"status": "member", "user": user},
+        }}
+
+    def test_polling_mutes_and_deletes_continue_while_first_mute_and_reminders_block(self):
+        first_started = threading.Event()
+        reminders_started = threading.Event()
+        muted = threading.Event()
+        deleted = threading.Event()
+        release = threading.Event()
+        timed_out = threading.Event()
+        offsets = []
+        lock = threading.Lock()
+        other_mutes = set()
+
+        def api(method, **params):
+            if method == "getUpdates":
+                offsets.append(params["offset"])
+                if len(offsets) == 1:
+                    return [self.join_event(1, USER)]
+                if len(offsets) == 2:
+                    if not first_started.wait(2):
+                        timed_out.set()
+                    self.seq = 1
+                    return [self.group_event(1001)] + [self.join_event(i, i + 100) for i in range(3, 13)]
+                for event in (reminders_started, muted, deleted):
+                    if not event.wait(2):
+                        timed_out.set()
+                release.set()
+                raise TelegramError("end test", 409)
+            if method == "restrictChatMember":
+                if params["user_id"] == USER:
+                    first_started.set()
+                    if not release.wait(5):
+                        timed_out.set()
+                else:
+                    with lock:
+                        other_mutes.add(params["user_id"])
+                        if len(other_mutes) == 10:
+                            muted.set()
+            elif method == "sendMessage":
+                reminders_started.set()
+                if not release.wait(5):
+                    timed_out.set()
+            elif method == "deleteMessages" and params["message_ids"] == [1001]:
+                deleted.set()
+            return self.api(method, **params)
+
+        self.gate.api = api
+        with self.assertRaisesRegex(TelegramError, "end test"):
+            asyncio.run(serve(self.gate))
+        self.assertEqual(offsets, [0, 2, 13])
+        self.assertFalse(timed_out.is_set())
+        self.assertEqual(other_mutes, set(range(103, 113)))
+        self.assertTrue(deleted.is_set())
+
+    def test_restart_drains_backlog_before_expiring_a_timely_reply(self):
+        self.membership()
+        self.now += 601
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        self.assertFalse(self.gate.ready())
+        self.gate.receive([self.group_event(i, uid=52) for i in range(600, 700)])
+        self.assertFalse(self.gate.ready())
+        self.update(message={
+            "chat": {"id": USER, "type": "private"}, "from": {"id": USER, "first_name": "A", "is_bot": False},
+            "date": NOW + 599, "message_id": 800, "text": "009531",
+        })
+        self.assertIsNone(self.gate.pending(USER))
+        self.assertFalse(self.api.params("unbanChatMember"))
+        self.assertTrue(self.api.params("restrictChatMember")[-1]["permissions"]["can_send_messages"])
+
+    def test_polling_until_timeout(self):
+        calls = []
+        expired = threading.Event()
+
+        def api(method, **params):
+            if method == "getUpdates":
+                calls.append(params)
+                if len(calls) == 1:
+                    self.now += params["timeout"]
+                    return []
+                expired.wait(2)
+                raise TelegramError("stop polling", 409)
+            result = self.api(method, **params)
+            if method == "unbanChatMember":
+                expired.set()
+            return result
+
+        self.membership()
+        self.now += 598
+        self.gate.api = api
+        with self.assertRaisesRegex(TelegramError, "stop polling"):
+            asyncio.run(serve(self.gate))
+        self.assertEqual(calls[0], {"allowed_updates": ["chat_member", "message", "edited_message"],
+                                    "offset": 2, "timeout": 2})
+        self.assertTrue(expired.is_set())
+
+    def test_rejected_member_does_not_block_joins_but_network_errors_retry(self):
+        with patch.object(self.gate, "api", side_effect=TelegramError("user not found", 400)):
+            with self.assertLogs(level="WARNING"):
+                self.membership()
+        self.assertIsNone(self.gate.pending(USER))
+        self.assertEqual(self.db.execute("SELECT next_update FROM settings").fetchone()[0], 2)
+        with patch.object(self.gate, "api", side_effect=TelegramError("timeout")):
+            with self.assertRaises(TelegramError):
+                self.membership(uid=52)
+        self.assertEqual(self.db.execute("SELECT next_update FROM settings").fetchone()[0], 3)
+        self.assertEqual(self.gate.ready(), {52})
+        challenge = self.gate.pending(52)["challenge"]
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        self.drain()
+        self.assertFalse(self.gate.ready())
+        self.assertEqual(self.gate.pending(52)["challenge"], challenge)
+        self.assertIsNotNone(self.gate.pending(52))
+
+
+class BinaryConfigTest(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.directory = Path(temp.name)
+        self.config = self.directory / "config.ini"
+        for setting in (
+            patch("sys.frozen", True, create=True),
+            patch("sys.executable", str(self.directory / "tcqt-gate")),
+            patch("sys.argv", ["tcqt-gate"]),
+            patch.dict(os.environ, {}, clear=True),
+            patch("bot.getproxies", return_value={}),
+            patch("bot.proxy_bypass", return_value=False),
+        ):
+            setting.start()
+            self.addCleanup(setting.stop)
+
+    @patch("bot.Telegram")
+    def test_missing_incomplete_and_malformed_config_fail_before_network(self, telegram):
+        with self.assertRaisesRegex(SystemExit, "config.ini"):
+            main()
+        for data, message in [
+            ("[telegram]\nbot_token =\n", "bot_token"),
+            ("[telegram]\nbot_token = test\ngroup = bad\n", "group"),
+            ("[telegram]\nbot_token = test\ngroup = @astcqt\ngroup_key = 123", "group_key"),
+            ("[telegram]\ninvalid secret line", "config.ini"),
+        ]:
+            self.config.write_text(data, encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, message) as error:
+                main()
+            self.assertNotIn("secret line", str(error.exception))
+        telegram.assert_not_called()
+
+    @patch("bot.serve")
+    @patch("bot.Telegram")
+    def test_group_username_and_database_beside_executable(self, telegram, serve):
+        self.config.write_text(
+            f"[telegram]\nbot_token = test\ngroup = @astcqt\ngroup_key = {KEY.hex()}\n",
+            encoding="utf-8-sig",
+        )
+        api = telegram.return_value
+        api.side_effect = [{"username": "TestBot", "id": 77}, {"id": GROUP, "type": "supergroup"},
+                           {"can_delete_messages": True, "can_restrict_members": True}]
+        main()
+        gate = serve.call_args.args[0]
+        self.addCleanup(gate.db.close)
+        telegram.assert_called_once_with("test", "")
+        self.assertEqual(api.call_args_list[1].kwargs["chat_id"], "@astcqt")
+        self.assertEqual(gate.chat, GROUP)
+        self.assertEqual(gate.key, KEY)
+        self.assertTrue((self.directory / f"tcqt-{GROUP}.sqlite3").exists())
+
+    @patch("sys.argv", ["tcqt-gate", "--check"])
+    @patch("builtins.print")
+    @patch("bot.Telegram")
+    def test_check_numeric_group_without_writes_or_polling(self, telegram, output):
+        self.config.write_text(
+            f"[telegram]\nbot_token = test\ngroup = {GROUP}\ngroup_key = {KEY.hex()}\n",
+            encoding="utf-8",
+        )
+        api = telegram.return_value
+        api.side_effect = [{"username": "TestBot", "id": 77}, {"id": GROUP, "type": "supergroup", "title": "TCQT"},
+                           {"can_delete_messages": True, "can_restrict_members": True}]
+        main()
+        self.assertEqual([call.args[0] for call in api.call_args_list], ["getMe", "getChat", "getChatMember"])
+        self.assertEqual(api.call_args_list[1].kwargs["chat_id"], GROUP)
+        self.assertIn(str(GROUP), output.call_args.args[0])
+        self.assertEqual(list(self.directory.iterdir()), [self.config])
+
+    @patch("bot.Telegram")
+    @patch("bot.getproxies")
+    def test_proxy_setting_overrides_system_proxy_even_when_blank(self, proxies, telegram):
+        system = "http://localhost:8080"
+        proxies.return_value = {"https": system}
+        custom = "s5://a:b%40c@localhost:1080"
+        telegram.side_effect = StopIteration
+        for setting, expected in (("", system), ("http_proxy =", ""), (f"http_proxy = {custom}", custom)):
+            self.config.write_text(
+                f"[telegram]\ngroup = @astcqt\ngroup_key = {KEY.hex()}\n{setting}\nbot_token = test\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(StopIteration):
+                main()
+            telegram.assert_called_with("test", expected)
+
+
+class ApiTest(unittest.TestCase):
+    def test_proxy_address_and_auth(self):
+        http = Telegram("test", "http://a:b%40c@127.0.0.1:7890").http
+        self.assertIsInstance(http, urllib3.ProxyManager)
+        self.assertEqual(http.proxy.host, "127.0.0.1")
+        self.assertEqual(http.proxy.port, 7890)
+        self.assertEqual(http.proxy_headers, urllib3.make_headers(proxy_basic_auth="a:b@c"))
+        for scheme in ("s5", "socks5", "socks5h"):
+            socks = Telegram("test", f"{scheme}://127.0.0.1:1080").http
+            self.assertIsInstance(socks, SOCKSProxyManager)
+            self.assertEqual(socks.proxy_url, "socks5h://127.0.0.1:1080")
+
+    def test_invalid_proxy_rejected_without_echoing_credentials(self):
+        for proxy in ("localhost:7890", "s5://localhost:0", "http://:7890", "socks5://localhost",
+                      "http://user:private@host:65536", "ftp://localhost:1234", "http://host:80/path"):
+            with self.assertRaisesRegex(SystemExit, "http_proxy") as error:
+                Telegram("test", proxy)
+            self.assertNotIn("private", str(error.exception))
+
+    @patch("urllib3.PoolManager.request")
+    def test_expiry_clock_uses_telegram_date_and_monotonic_elapsed(self, request):
+        request.return_value = urllib3.HTTPResponse(
+            body=b'{"ok":true,"result":{"id":123}}', headers={"Date": formatdate(NOW, usegmt=True)},
+        )
+        api = Telegram("test")
+        with patch("time.monotonic", side_effect=[10, 11, 610]), patch("time.time", return_value=0):
+            api("getMe")
+            self.assertEqual(api.now(), NOW + 1)
+            self.assertEqual(api.now(), NOW + 600)
+
+    @patch("urllib3.PoolManager.request")
+    def test_rate_limit(self, request):
+        payload = {"ok": False, "error_code": 429, "description": "Too Many Requests",
+                   "parameters": {"retry_after": 17}}
+        request.return_value = urllib3.HTTPResponse(status=429, body=json.dumps(payload).encode())
+        with self.assertRaises(TelegramError) as result:
+            Telegram("test")("getUpdates", timeout=20)
+        self.assertEqual(result.exception.delay, 17)
+        self.assertEqual(request.call_args.kwargs["timeout"].read_timeout, 30)
+        self.assertFalse(request.call_args.kwargs["retries"])
+        self.assertFalse(request.call_args.kwargs["redirect"])
+
+    @patch("urllib3.ProxyManager.request", side_effect=urllib3.exceptions.ProxyError("private", OSError()))
+    def test_proxy_error_does_not_leak_or_fall_back_to_direct(self, request):
+        with patch("urllib3.PoolManager.request") as direct, self.assertRaises(TelegramError) as error:
+            Telegram("test", "http://localhost:8080")("getMe")
+        self.assertEqual(str(error.exception), "getMe: ProxyError")
+        request.assert_called_once()
+        direct.assert_not_called()
+
+    @patch.dict(os.environ, {"TCQT_BOT_TOKEN": "test", "TCQT_GROUP_ID": ""})
+    @patch("sys.argv", ["bot.py", "--setup"])
+    @patch("builtins.print")
+    @patch("bot.Telegram")
+    def test_setup_requests_only_two_rights_and_implied_manage_chat(self, telegram, _print):
+        api = telegram.return_value
+        api.side_effect = [{"username": "TestBot"}, True, {"title": "TCQT", "id": GROUP}]
+        main()
+        rights = api.call_args_list[1].kwargs["rights"]
+        self.assertEqual({key for key, value in rights.items() if value},
+                         {"can_restrict_members", "can_delete_messages", "can_manage_chat"})

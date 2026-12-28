@@ -29,6 +29,10 @@ jobs:
       - name: Install pinned Android tools
         shell: bash
         run: bash tools/prepare-android-sdk.sh
+      - name: Test Telegram group verification
+        run: |
+          python3 -m pip install -r telegram-bot/requirements.txt
+          python3 -m unittest discover -s telegram-bot
       - name: Run regression gates
         run: ./gradlew :libs:core:test :libs:processor:test :app:testXposedDebugUnitTest :app:testZygiskDebugUnitTest :app:lintXposedDebug :app:lintZygiskDebug :app:assembleDebug --configuration-cache --refresh-dependencies --info --stacktrace
       - name: Verify debug packages

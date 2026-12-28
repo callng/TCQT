@@ -63,6 +63,7 @@ jobs:
 
       - name: Build with Gradle
         env:
+          TCQT_GROUP_KEY: ${{ secrets.TCQT_GROUP_KEY }}
           SIGN_KEYSTORE_BASE64: ${{ secrets.SIGN_KEYSTORE_BASE64 }}
           KEYSTORE_PATH: '../keystore.jks'
           KEYSTORE_PASSWORD: ${{ secrets.SIGN_KEYSTORE_PASSWORD }}

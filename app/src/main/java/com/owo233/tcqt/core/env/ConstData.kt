@@ -15,6 +15,7 @@ object BuildWrapper {
     const val OPEN_UPDATES = BuildConfig.OPEN_UPDATES
     const val TG_CHANNEL = BuildConfig.TG_CHANNEL
     const val TG_GROUP = BuildConfig.TG_GROUP
+    const val GROUP_CODE_KEY = BuildConfig.GROUP_CODE_KEY
 }
 
 object TCQTBuild {
@@ -28,6 +29,7 @@ object TCQTBuild {
     const val HOOK_TAG = APP_NAME
     const val TG_CHANNEL = BuildWrapper.TG_CHANNEL
     const val TG_GROUP = BuildWrapper.TG_GROUP
+    const val GROUP_CODE_KEY = BuildWrapper.GROUP_CODE_KEY
     const val OPEN_ISSUES = BuildWrapper.OPEN_ISSUES
     const val OPEN_SOURCE = BuildWrapper.OPEN_SOURCE
     const val OPEN_UPDATES = BuildWrapper.OPEN_UPDATES
