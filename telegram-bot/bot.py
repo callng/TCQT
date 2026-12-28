@@ -91,7 +91,7 @@ async def serve(bot):
             try:
                 updates = await asyncio.to_thread(
                     bot.api, "getUpdates", offset=offset, timeout=wait,
-                    allowed_updates=["chat_member", "message", "edited_message"],
+                    allowed_updates=["chat_member", "message", "edited_message", "callback_query"],
                 )
             except TelegramError as error:
                 if error.code in (401, 409):

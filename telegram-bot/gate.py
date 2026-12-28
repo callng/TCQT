@@ -157,7 +157,22 @@ class Gate:
                 offset = seq + 1
                 event = update.get("chat_member")
                 msg = update.get("message") or update.get("edited_message")
-                if event and event["chat"]["id"] == self.chat:
+                query = update.get("callback_query")
+                if query:
+                    # The original group reminder identifies the member, never client-supplied button data.
+                    source = query.get("message")
+                    action = query.get("data")
+                    target = None
+                    if source and source["chat"]["id"] == self.chat and action in ("approve", "reject", "ban"):
+                        target = self.db.execute("SELECT uid FROM pending WHERE reminder = ?",
+                                                 (source["message_id"],)).fetchone()
+                    uid = target["uid"] if target else 0
+                    can_close = bool(target) and action == "approve"
+                    payload = {"callback_query": {
+                        "id": query["id"], "actor": query["from"]["id"], "action": action,
+                        "reminder": source["message_id"] if target else None, "received": self.now(),
+                    }}
+                elif event and event["chat"]["id"] == self.chat:
                     new = event["new_chat_member"]
                     # Skip mute echoes so a slow verification prompt cannot hold up cleanup.
                     if new["status"] == "restricted" and present(new) and present(event["old_chat_member"]):
@@ -319,15 +334,20 @@ class Gate:
     async def process(self, item):
         seq, uid = item["seq"], item["uid"]
         data = json.loads(item["payload"])
+        query = data.get("callback_query")
         try:
-            if "chat_member" in data:
+            if query:
+                await self.moderate(uid, query, seq)
+            elif "chat_member" in data:
                 await self.membership(data["chat_member"], seq)
             else:
                 await self.private(data["message"], seq)
         except TelegramError as error:
-            if error.code != 400:
+            if query:
+                await self.answer(query, "操作未确认，请检查成员状态和机器人权限。")
+            elif error.code != 400:
                 raise
-            logging.warning("跳过 Telegram 拒绝的更新 %s，%s", seq, error)
+            logging.warning("处理更新 %s 失败，%s", seq, error)
         with self.db:
             self.db.execute("DELETE FROM inbox WHERE seq = ?", (seq,))
             self.flag_messages(uid)
@@ -396,6 +416,10 @@ class Gate:
         await self.call("restrictChatMember", chat_id=self.chat, user_id=uid,
                         permissions=dict.fromkeys(PERMISSIONS, not muted),
                         use_independent_chat_permissions=True)
+
+    async def release(self, row):
+        if not row["mute_failed"]:
+            await self.restrict(row["uid"], muted=False)
 
     async def finish(self, row, ended, seq=None, message_id=None):
         uid = row["uid"]
@@ -486,16 +510,56 @@ class Gate:
         if self.departure_queued(uid, seq):
             return
         seconds = row["deadline"] - joined
-        button = {"inline_keyboard": [[{
-            "text": "私聊验证", "url": f"https://t.me/{self.username}?start=verify",
-        }]]}
+        keyboard = [
+            [{"text": "私聊验证", "url": f"https://t.me/{self.username}?start=verify"},
+             {"text": "直接通过", "callback_data": "approve"}],
+            [{"text": "直接拒绝", "callback_data": "reject"},
+             {"text": "永久封禁", "callback_data": "ban"}],
+        ]
         reminder = await self.send(
             self.chat, f"{mention(user)}，请在 {seconds} 秒内私聊机器人完成 TCQT 验证，超时将移出群组。",
-            reply_markup=button,
+            reply_markup={"inline_keyboard": keyboard},
         )
         with self.db:
             self.db.execute("UPDATE pending SET reminder = ? WHERE uid = ?", (reminder, uid))
         await self.prompt(row)
+
+    async def answer(self, query, text):
+        try:
+            await self.call("answerCallbackQuery", callback_query_id=query["id"], text=text)
+        except TelegramError as error:
+            # An expired notification must never replay a moderation action.
+            logging.warning("回复管理按钮失败，%s", error)
+
+    async def moderate(self, uid, query, seq):
+        row = self.pending(uid)
+        if not row or row["reminder"] != query["reminder"] or query["received"] >= row["deadline"]:
+            return await self.answer(query, "这次验证已结束或提醒已失效。")
+        actor = await self.call("getChatMember", chat_id=self.chat, user_id=query["actor"])
+        if not (actor["status"] == "creator"
+                or (actor["status"] == "administrator" and actor.get("can_restrict_members"))):
+            return await self.answer(query, "仅群主或有封禁成员权限的管理员可以操作。")
+        if self.departure_queued(uid, seq):
+            return await self.answer(query, "该成员已离群。")
+
+        approved = query["action"] == "approve"
+        if approved:
+            await self.release(row)
+            result = "已通过验证。"
+            notice = "管理员已通过你的入群验证。"
+        elif query["action"] == "ban":
+            await self.call("banChatMember", chat_id=self.chat, user_id=uid)
+            result = "已永久封禁。"
+            notice = "管理员已将你永久封禁。"
+        else:
+            wait = await self.reject(row)
+            result = f"已移出群组，冷静期 {row['cooldown']} 秒。" if row["cooldown"] else "已移出群组。"
+            notice = f"管理员已拒绝你的入群验证，已移出群组。{wait}可重新加入。"
+        await asyncio.gather(
+            self.finish(row, query["received"] if approved else self.now(), seq if approved else None),
+            self.answer(query, result),
+            self.send(uid, notice),
+        )
 
     async def private(self, msg, seq):
         user = msg["from"]
@@ -522,8 +586,7 @@ class Gate:
             await self.prompt(row)
             return
         if hmac.compare_digest(code, group_code(self.key, row["challenge"])):
-            if not row["mute_failed"]:
-                await self.restrict(uid, muted=False)
+            await self.release(row)
             await self.finish(row, sent, seq, msg["message_id"])
             await self.send(self.chat, f"{mention(user)} 验证通过，用时 {sent - row['joined']} 秒。")
             await self.send(uid, "验证通过。" if row["mute_failed"] else "验证通过，已解除禁言。")
@@ -539,6 +602,12 @@ class Gate:
             await self.prompt(self.pending(uid), wrong=True)
             return
 
+        wait = await self.reject(row)
+        await self.finish(row, self.now(), message_id=msg["message_id"])
+        await self.send(uid, f"验证次数已用完，已移出群组。{wait}可重新加入。")
+
+    async def reject(self, row):
+        uid = row["uid"]
         cooldown = row["cooldown"]
         if cooldown:
             until = self.now() + cooldown
@@ -547,9 +616,7 @@ class Gate:
                 self.db.execute("INSERT OR REPLACE INTO cooling VALUES (?, ?)", (uid, until))
         else:
             await self.kick(uid)
-        await self.finish(row, self.now(), message_id=msg["message_id"])
-        wait = f"{cooldown} 秒后" if cooldown else "现在"
-        await self.send(uid, f"验证次数已用完，已移出群组。{wait}可重新加入。")
+        return f"{cooldown} 秒后" if cooldown else "现在"
 
     async def prompt(self, row, wrong=False):
         uid = row["uid"]

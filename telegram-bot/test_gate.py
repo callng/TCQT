@@ -101,6 +101,18 @@ class GateTest(unittest.TestCase):
             "text": text, "message_id": self.seq + 100, "date": self.now,
         })
 
+    def click(self, label, actor=OWNER, *, reminder=None, chat=GROUP):
+        if reminder is None:
+            reminder = self.gate.pending(USER)["reminder"]
+        keyboard = next(p["reply_markup"]["inline_keyboard"] for p in self.api.params("sendMessage")
+                        if "reply_markup" in p)
+        data = next(button["callback_data"] for row in keyboard for button in row if button["text"] == label)
+        self.seq += 1
+        return {"update_id": self.seq, "callback_query": {
+            "id": str(self.seq), "from": {"id": actor}, "data": data,
+            "message": {"chat": {"id": chat}, "message_id": reminder, "date": NOW},
+        }}
+
     def test_bot_requires_direct_add_by_owner_or_admin(self):
         self.api.members[50] = {"status": "administrator"}
         self.membership(bot=True, uid=101, actor=OWNER)
@@ -126,6 +138,9 @@ class GateTest(unittest.TestCase):
         self.assertNotIn("00000008", reminder["text"])
         self.assertNotIn("009531", reminder["text"])
         self.assertIn("&lt;A&amp;B&gt;", reminder["text"])
+        keyboard = reminder["reply_markup"]["inline_keyboard"]
+        self.assertEqual([[b["text"] for b in row] for row in keyboard],
+                         [["私聊验证", "直接通过"], ["直接拒绝", "永久封禁"]])
         self.assertEqual(reminder["reply_markup"]["inline_keyboard"][0][0]["url"],
                          "https://t.me/TestBot?start=verify")
         self.assertIsNone(self.gate.pending(USER)["prompt"])
@@ -145,6 +160,154 @@ class GateTest(unittest.TestCase):
         self.assertIn("验证通过，用时 599 秒", self.api.params("sendMessage")[-2]["text"])
         self.message("009531")
         self.assertEqual(len(self.api.params("restrictChatMember")), 2)
+
+    def test_only_owner_or_restricting_admin_can_moderate(self):
+        self.membership()
+        self.api.members[50] = {"status": "administrator", "can_restrict_members": False}
+        for actor in (USER, 51, 50):
+            for label in ("直接通过", "直接拒绝", "永久封禁"):
+                click = self.click(label, actor)
+                self.gate.receive([click])
+                self.drain()
+                answer = self.api.params("answerCallbackQuery")[-1]
+                self.assertEqual(answer["callback_query_id"], click["callback_query"]["id"])
+                self.assertIn("权限", answer["text"])
+        self.assertEqual(len(self.api.params("restrictChatMember")), 1)
+        self.assertFalse(self.api.params("unbanChatMember") + self.api.params("banChatMember"))
+        self.assertEqual(self.gate.pending(USER)["remaining"], 3)
+        self.api.members[50]["can_restrict_members"] = True
+        self.gate.receive([self.click("直接通过", 50)])
+        self.drain()
+        self.assertIsNone(self.gate.pending(USER))
+        self.assertEqual(self.api.members[USER]["status"], "member")
+
+    def test_admin_approval_after_restart_preserves_posts_after_click(self):
+        self.membership()
+        row = self.gate.pending(USER)
+        self.now += 120
+        self.gate.receive([self.group_event(820, self.now), self.click("直接通过"),
+                           self.group_event(821, self.now), self.click("永久封禁")])
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        self.drain()
+        self.assertIsNone(self.gate.pending(USER))
+        self.assertTrue(self.api.params("restrictChatMember")[-1]["permissions"]["can_send_messages"])
+        self.assertFalse(self.api.params("banChatMember"))
+        self.assertEqual(len(self.api.params("answerCallbackQuery")), 2)
+        self.assertIn({"chat_id": USER, "message_ids": [row["prompt"]]}, self.api.params("deleteMessages"))
+        self.assertIn({"chat_id": GROUP, "message_ids": [row["reminder"]]}, self.api.params("deleteMessages"))
+        self.assertEqual([r[0] for r in self.db.execute("SELECT mid FROM group_messages")], [821])
+
+    def test_reject_uses_members_cooldown_and_removes_early_rejoins(self):
+        self.membership()
+        self.message("/cooldown 0", OWNER)
+        self.now += 10
+        self.gate.receive([self.click("直接拒绝")])
+        self.drain()
+        self.assertIsNone(self.gate.pending(USER))
+        self.assertEqual(self.api.params("banChatMember"),
+                         [{"chat_id": GROUP, "user_id": USER, "until_date": self.now + 300}])
+        self.message("009531")
+        self.assertEqual(len(self.api.params("restrictChatMember")), 1)
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        self.now += 299
+        self.membership()
+        self.assertIsNone(self.gate.pending(USER))
+        self.assertEqual(len(self.api.params("unbanChatMember")), 1)
+        self.now += 1
+        self.membership()
+        self.assertEqual(self.gate.pending(USER)["cooldown"], 0)
+        self.gate.receive([self.click("直接拒绝")])
+        self.drain()
+        self.assertIsNone(self.gate.pending(USER))
+        self.assertEqual(len(self.api.params("unbanChatMember")), 2)
+        self.assertEqual(len(self.api.params("banChatMember")), 1)
+
+    def test_permanent_ban_only_affects_target_and_has_no_expiry(self):
+        self.api.members[50] = {"status": "administrator", "can_restrict_members": True}
+        self.membership()
+        self.membership(uid=52)
+        reminder = self.gate.pending(52)["reminder"]
+        self.gate.receive([self.click("永久封禁", 50, reminder=reminder),
+                           self.click("直接通过", reminder=reminder)])
+        self.drain()
+        self.assertIsNotNone(self.gate.pending(USER))
+        self.assertIsNone(self.gate.pending(52))
+        self.assertEqual(self.api.params("banChatMember"), [{"chat_id": GROUP, "user_id": 52}])
+        self.assertFalse(self.db.execute("SELECT * FROM cooling WHERE uid = 52").fetchone())
+        self.assertFalse(self.api.params("unbanChatMember"))
+        self.assertEqual(len(self.api.params("restrictChatMember")), 2)
+
+    def test_stale_foreign_and_unknown_buttons_never_moderate(self):
+        self.membership()
+        old = self.gate.pending(USER)["reminder"]
+        self.membership("restricted", "left")
+        self.membership()
+        stale = self.click("永久封禁", reminder=old)
+        other = self.click("直接通过", chat=-123)
+        invalid = self.click("直接拒绝")
+        invalid["callback_query"]["data"] = "unexpected"
+        self.gate.receive([stale, other, invalid])
+        self.drain()
+        self.assertEqual(len(self.api.params("answerCallbackQuery")), 3)
+        self.assertFalse(self.api.params("banChatMember") + self.api.params("unbanChatMember"))
+        self.assertEqual(len(self.api.params("restrictChatMember")), 2)
+        self.assertIsNotNone(self.gate.pending(USER))
+
+    def test_moderation_failures_leave_verification_active_and_clean_ads(self):
+        self.membership()
+        for failed, label in (("getChatMember", "直接通过"), ("banChatMember", "直接拒绝")):
+            def api(method, **params):
+                if method == failed:
+                    raise TelegramError("request failed", 403)
+                return self.api(method, **params)
+
+            self.gate.api = api
+            self.gate.receive([self.click(label), self.group_event(830 + self.seq, self.now)])
+            with self.assertLogs(level="WARNING"):
+                self.drain()
+            self.assertIn("未确认", self.api.params("answerCallbackQuery")[-1]["text"])
+            self.assertIsNotNone(self.gate.pending(USER))
+            self.assertFalse(self.db.execute("SELECT * FROM cooling").fetchone())
+            self.assertFalse(self.db.execute("SELECT * FROM group_messages").fetchone())
+        self.assertEqual(len(self.api.params("restrictChatMember")), 1)
+
+    def test_admin_feedback_does_not_wait_for_member_notification_or_repeat_ban(self):
+        self.membership()
+        responded = threading.Event()
+        delayed = threading.Event()
+
+        def api(method, **params):
+            if method == "sendMessage" and not responded.wait(1):
+                delayed.set()
+            if method == "answerCallbackQuery":
+                responded.set()
+                raise TelegramError("query too old", 400)
+            return self.api(method, **params)
+
+        self.gate.api = api
+        self.gate.receive([self.click("永久封禁")])
+        with self.assertLogs(level="WARNING"):
+            self.drain()
+        self.assertTrue(responded.is_set())
+        self.assertFalse(delayed.is_set())
+        self.assertIsNone(self.gate.pending(USER))
+        self.assertFalse(self.gate.ready())
+        self.assertEqual(len(self.api.params("banChatMember")), 1)
+
+    def test_verified_or_timed_out_session_cannot_be_banned_from_its_reminder(self):
+        self.membership()
+        old = self.gate.pending(USER)["reminder"]
+        self.message("009531")
+        self.gate.receive([self.click("永久封禁", reminder=old)])
+        self.drain()
+        self.assertFalse(self.api.params("banChatMember"))
+        self.membership()
+        self.now += 600
+        self.gate.receive([self.click("永久封禁")])
+        self.drain()
+        self.assertIsNone(self.gate.pending(USER))
+        self.assertFalse(self.api.params("banChatMember"))
+        self.assertEqual(len(self.api.params("unbanChatMember")), 1)
 
     def test_simultaneous_joins_redraw_duplicate_and_isolate_answers(self):
         with patch("gate.secrets.randbelow", side_effect=[8, 8, 72918463]):
@@ -796,7 +959,7 @@ class GateTest(unittest.TestCase):
         self.gate.api = api
         with self.assertRaisesRegex(TelegramError, "stop polling"):
             asyncio.run(serve(self.gate))
-        self.assertEqual(calls[0], {"allowed_updates": ["chat_member", "message", "edited_message"],
+        self.assertEqual(calls[0], {"allowed_updates": ["chat_member", "message", "edited_message", "callback_query"],
                                     "offset": 2, "timeout": 2})
         self.assertTrue(expired.is_set())
 

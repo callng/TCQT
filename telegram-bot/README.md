@@ -166,7 +166,19 @@ sudo journalctl -u tcqt-gate -n 30 --no-pager
 | `/enable`、`/disable` | 开启或暂停新验证，默认开启                         |
 | `/timeout 600`        | 验证时限，30–86400 秒                              |
 | `/attempts 3`         | 每次入群的尝试次数，1–10 次                        |
-| `/cooldown 300`       | 用尽次数后的临时封禁，60–86400 秒，设为 0 则只移出 |
+| `/cooldown 300`       | 直接拒绝或用尽次数后的冷静期，60–86400 秒，设为 0 则只移出 |
+
+## 群内验证按钮
+
+新发出的验证提醒分两排显示「私聊验证」「直接通过」和「直接拒绝」「永久封禁」。所有人都能看到按钮。「私聊验证」打开与机器人的私聊。其余三项只允许群主或有[封禁成员权限](https://core.telegram.org/bots/api#chatmemberadministrator)的管理员操作。机器人每次都查询点击者的当前权限，结果只提示给点击者，并尝试私聊通知被处理的成员。
+
+| 操作 | 结果 |
+|---|---|
+| 直接通过 | 结束验证并解除机器人的禁言，无需再提交验证码。 |
+| 直接拒绝 | 移出成员，按其入群时的冷静期设置临时封禁。期间提前重进会再次被移出，期满可重新入群验证。 |
+| 永久封禁 | 立即移出并在 Telegram 中永久封禁，除非有权限的管理人员手动解除。 |
+
+按钮仅对该群本次待验证的成员有效。验证结束后，旧提醒不能处理下一次入群。升级前发出的单按钮提醒仍可用于私聊验证。Telegram 在超级群执行[临时或永久封禁](https://core.telegram.org/bots/api#banchatmember)时会同时清除该账号的群消息，范围可能包含本次入群以前的发言。
 
 ## 验证流程
 
@@ -179,6 +191,6 @@ sudo journalctl -u tcqt-gate -n 30 --no-pager
 - 调用 [deleteMessages](https://core.telegram.org/bots/api#deletemessages) 时每批最多 100 条，超出继续分批。网络中断或限流时保留待删编号并重试，重启或成员退群不会取消清理。Telegram 只保留[最近 24 小时的未收取更新](https://core.telegram.org/bots/api#getting-updates)，[删除时限为发送后 48 小时以内](https://core.telegram.org/bots/api#deletemessage)。机器人无法遍历群历史。未收到的消息、无法关联个人的匿名发言及 Telegram 拒绝删除的消息无法保证清除。
 - 对于 Telegram 标记的 Bot，仅允许群主或管理员主动添加。机器人核对入群事件的操作者身份，其他来源直接移出，不拉黑。普通账号运行的自动化程序仍需完成验证，即便是管理员邀请的普通账号也一样。
 - 在群内点名并附上[私聊按钮](https://core.telegram.org/bots/features#deep-linking)，同时尝试发送私聊指引。只授予上述两项权限时，[机器人无法主动联系从未启动过它的用户](https://core.telegram.org/bots#how-are-bots-different-from-users)。首次使用需点击按钮后按「开始」。群内不展示验证码，按私聊发送者的 Telegram ID 匹配记录。只有 6 位数字计入尝试次数。
-- 成功后解除个人限制，清理私聊验证码、验证提示和群提醒，群内公布成员与用时。中途退群清理提示。群内正常发言仍受群默认权限约束。
+- 验证结束后清理验证提示和群提醒。私聊验证成功时解除个人限制，清理私聊验证码，群内公布成员与用时。群内正常发言仍受群默认权限约束。
 - 超时调用 [unbanChatMember](https://core.telegram.org/bots/api#unbanchatmember) 的默认移出行为，可立即重进。次数用尽时使用 [banChatMember](https://core.telegram.org/bots/api#banchatmember) 的绝对截止时间，由 Telegram 自动解封。冷静期内如果提前进群，机器人会再次移出。Telegram 会将小于 30 秒的封禁视为永久，因此可设置的非零冷静期从 60 秒起。
 - Telegram 有[发送频率限制](https://core.telegram.org/bots/faq#my-bot-is-hitting-limits-how-do-i-avoid-this)。发送提醒和清理消息失败会记录日志，成员也可直接私聊机器人发送 `/start` 获取指引。未收到指引时先检查服务日志、机器人权限和是否存在其他实例。
