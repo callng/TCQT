@@ -15,12 +15,15 @@ import androidx.lifecycle.viewModelScope
 import com.owo233.tcqt.core.action.ActionUiType
 import com.owo233.tcqt.core.config.ConfigBackupManager
 import com.owo233.tcqt.core.config.PngIconCodec
+import com.owo233.tcqt.core.config.StreakPlan
 import com.owo233.tcqt.core.config.TCQTSetting
 import com.owo233.tcqt.core.dexkit.DexKitCache
 import com.owo233.tcqt.core.env.Toasts
 import com.owo233.tcqt.core.log.ActionErrorStore
 import com.owo233.tcqt.core.log.Log
 import com.owo233.tcqt.host.service.AntiRecallConfig
+import com.owo233.tcqt.host.service.StreakJournal
+import com.owo233.tcqt.host.service.StreakSender
 import com.owo233.tcqt.ui.settings.model.CategoryNode
 import com.owo233.tcqt.ui.settings.model.CategoryUiState
 import com.owo233.tcqt.ui.settings.model.FeatureErrorUiState
@@ -298,7 +301,56 @@ class SettingViewModel : ViewModel() {
 
     fun importPngIcon(resolver: ContentResolver, uri: Uri?) = pngImport.receive(uri?.let { resolver to it })
 
+    internal val streakOwner get() = editSession.string(StreakPlan.OWNER)
+
+    internal var testingStreak by mutableStateOf(false)
+        private set
+    internal var streakTestResult by mutableStateOf("")
+        private set
+
+    internal fun testStreak(plan: StreakPlan, token: String, owner: String) {
+        if (testingStreak) return
+        testingStreak = true
+        streakTestResult = ""
+        viewModelScope.launch {
+            try {
+                streakTestResult = withContext(Dispatchers.IO) {
+                    plan.testOnce(owner, token, StreakJournal::account, StreakSender::prepare)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: NoSuchMethodException) {
+                streakTestResult = "未找到 QQ 文本接口，请重新扫描 DexKit"
+            } catch (error: Throwable) {
+                streakTestResult = "发送异常（${error.javaClass.simpleName}），请核对会话"
+            } finally {
+                testingStreak = false
+            }
+        }
+    }
+
     fun saveChanges(): Boolean = runCatching {
+        if (editSession.boolean(StreakPlan.KEY) && listOf(
+                StreakPlan.KEY, StreakPlan.TARGETS, StreakPlan.MESSAGE, StreakPlan.TIME
+            ).any(editSession::hasChange)) {
+            val account = StreakJournal.account()
+            if (account == null) {
+                Toasts.error("请先登录需要续火的 QQ 账号")
+                return false
+            }
+            if (streakOwner.isNotBlank() && streakOwner != account && !editSession.hasChange(StreakPlan.TARGETS)) {
+                Toasts.error("续火已绑定其他账号，请为当前账号重新选择对象")
+                return false
+            }
+            try {
+                StreakPlan.parse(effectiveString(StreakPlan.TARGETS), effectiveString(StreakPlan.MESSAGE),
+                    effectiveString(StreakPlan.TIME))
+            } catch (error: IllegalArgumentException) {
+                Toasts.error(error.message.orEmpty())
+                return false
+            }
+            editSession.update(StreakPlan.OWNER, account)
+        }
         editSession.save(TCQTSetting::applyEdits)
         search.commitQueries()
         true
