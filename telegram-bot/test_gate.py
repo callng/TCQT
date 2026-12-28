@@ -227,6 +227,29 @@ class GateTest(unittest.TestCase):
         self.membership()
         self.assertEqual(self.gate.pending(USER)["remaining"], 3)
 
+    def test_upgrade_retires_finished_windows_and_rescans_pending_ads(self):
+        self.db.executescript(f"""
+            DROP TABLE closed;
+            CREATE TABLE closed (uid INTEGER, joined INTEGER, ended INTEGER, last_seq INTEGER);
+            INSERT INTO closed VALUES ({USER}, {NOW - 180}, {NOW - 170}, 1);
+            DROP TABLE join_windows;
+            CREATE TABLE join_windows (uid INTEGER PRIMARY KEY, notice_mid INTEGER, started INTEGER, ends INTEGER);
+            INSERT INTO join_windows VALUES ({USER}, NULL, {NOW - 195}, {NOW - 180});
+            INSERT INTO join_windows VALUES (52, NULL, {NOW - 18}, {NOW - 3});
+            INSERT INTO pending (uid, joined, deadline, remaining, cooldown, challenge)
+                VALUES (52, {NOW - 3}, {NOW + 597}, 2, 300, '12345678');
+            ALTER TABLE group_messages ADD COLUMN has_link INTEGER DEFAULT 0;
+            INSERT INTO group_messages (mid, uid, sent, seq) VALUES
+                (580, {USER}, {NOW - 100}, 2), (581, 52, {NOW - 6}, 3);
+            UPDATE settings SET next_update = 4;
+        """)
+        self.seq = 3
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        asyncio.run(self.gate.flush())
+        self.assertEqual(self.api.params("deleteMessages"), [{"chat_id": GROUP, "message_ids": [581]}])
+        self.membership()
+        self.assertEqual([r[0] for r in self.db.execute("SELECT mid FROM group_messages")], [580])
+
     def test_timeout_no_ban_even_after_restart(self):
         self.membership()
         self.now += 599
@@ -300,6 +323,259 @@ class GateTest(unittest.TestCase):
             "chat": {"id": GROUP, "type": "supergroup"}, "from": {"id": uid, "is_bot": False},
             "date": sent, "message_id": mid, **extra,
         }}
+
+    def test_join_notice_cleans_immediately_before_member_update(self):
+        notice = self.group_event(490, uid=OWNER, new_chat_members=[
+            {"id": USER, "is_bot": False}, {"id": 52, "is_bot": False},
+        ])
+        self.gate.receive([notice, self.group_event(491, text="ad"), self.group_event(492, uid=OWNER)])
+        asyncio.run(self.gate.flush())
+        self.assertEqual(self.api.params("deleteMessages"), [{"chat_id": GROUP, "message_ids": [491]}])
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        self.gate.receive([self.group_event(493, uid=52, photo=[{}])])
+        asyncio.run(self.gate.flush())
+        self.assertEqual(self.api.params("deleteMessages")[-1]["message_ids"], [493])
+        self.now += 11
+        self.membership()
+        self.assertEqual(len(self.api.params("restrictChatMember")), 1)
+        self.message("009531")
+        self.gate.receive([self.group_event(494, self.now, text="verified")])
+        self.drain()
+        self.assertFalse(any(494 in p["message_ids"] for p in self.api.params("deleteMessages")))
+
+    def test_early_cleanup_stops_at_leave_and_respects_disabled_verification(self):
+        self.gate.receive([
+            self.group_event(510, uid=OWNER, new_chat_members=[{"id": USER}]),
+            self.group_event(511, sticker={}),
+            self.group_event(512, uid=OWNER, left_chat_member={"id": USER}),
+            self.group_event(513, NOW + 1),
+        ])
+        self.drain()
+        self.message("/disable", OWNER)
+        self.gate.receive([self.group_event(514, new_chat_members=[{"id": 52}]), self.group_event(515, uid=52)])
+        self.drain()
+        self.assertEqual(self.api.params("deleteMessages"), [{"chat_id": GROUP, "message_ids": [511]}])
+
+    def test_delayed_join_recovers_all_recent_posts_without_sweeping_history(self):
+        link = {"text": "example.org", "entities": [{"type": "url", "offset": 0, "length": 11}]}
+        self.gate.receive([
+            self.group_event(479, NOW - 5, **link),
+            self.group_event(480, NOW - 4, sticker={}),
+            self.group_event(481, NOW - 1, text="plain ad"),
+            self.group_event(482, uid=52, **link),
+            self.group_event(483, reply_to_message={"message_id": 20, "is_automatic_forward": True}, **link),
+            self.group_event(484, caption="link", caption_entities=[
+                {"type": "text_link", "offset": 0, "length": 4, "url": "https://example.org"},
+            ]),
+        ])
+        self.assertNotIn("example.org", str(list(self.db.iterdump())))
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        self.now += 11
+        self.membership()
+        self.assertEqual(self.api.params("deleteMessages"), [{"chat_id": GROUP, "message_ids": [480, 481, 483, 484]}])
+        self.gate.receive([self.group_event(485, NOW, document={})])
+        self.drain()
+        self.assertEqual(self.api.params("deleteMessages")[-1]["message_ids"], [485])
+        self.message("009531")
+        self.gate.receive([self.group_event(486, self.now, **link)])
+        self.now += 2
+        self.membership()
+        self.assertFalse(any(486 in p["message_ids"] for p in self.api.params("deleteMessages")))
+
+    def test_notice_covers_delayed_join_and_preserves_same_second_history(self):
+        self.gate.receive([
+            self.group_event(600, text="before notice"),
+            self.group_event(602, photo=[{}]),
+            self.group_event(601, new_chat_members=[{"id": USER}]),
+            self.group_event(603, NOW + 15, sticker={}),
+            self.group_event(604, NOW + 17, text="ad"),
+        ])
+        asyncio.run(self.gate.flush())
+        self.assertEqual(self.api.params("deleteMessages"), [{"chat_id": GROUP, "message_ids": [602, 603, 604]}])
+        self.now += 20
+        self.membership()
+        self.message("009531")
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        self.gate.receive([self.group_event(605, NOW + 16), self.group_event(606, self.now)])
+        self.drain()
+        self.assertEqual(self.api.params("deleteMessages")[-1]["message_ids"], [605])
+        self.assertEqual([r[0] for r in self.db.execute("SELECT mid FROM group_messages ORDER BY mid")], [600, 606])
+
+    def test_notice_is_lower_bound_even_when_member_update_has_same_timestamp(self):
+        self.gate.receive([self.group_event(610), self.group_event(611, new_chat_members=[{"id": USER}])])
+        self.membership()
+        self.gate.receive([self.group_event(612)])
+        self.message("009531")
+        self.gate.receive([self.group_event(609), self.group_event(613)])
+        self.drain()
+        self.assertEqual([r[0] for r in self.db.execute("SELECT mid FROM group_messages ORDER BY mid")],
+                         [609, 610, 613])
+
+    def test_queued_start_does_not_hold_ads_behind_a_slow_prompt(self):
+        self.membership()
+        self.gate.receive([{"update_id": 2, "message": {
+            "from": {"id": USER, "is_bot": False, "first_name": "Tester"},
+            "date": NOW, "chat": {"id": USER, "type": "private"}, "message_id": 7, "text": "/start",
+        }}])
+        self.seq = 2
+        self.gate.receive([self.group_event(620)])
+        asyncio.run(self.gate.flush())
+        self.assertEqual(self.api.params("deleteMessages"), [{"chat_id": GROUP, "message_ids": [620]}])
+
+    def test_later_notice_cannot_hide_posts_after_confirmed_join(self):
+        self.seq = 1
+        self.gate.receive([self.join_event(1, USER), self.group_event(625, NOW),
+                           self.group_event(626, NOW + 1, new_chat_members=[{"id": USER}])])
+        self.drain()
+        self.assertEqual(self.api.params("deleteMessages"), [{"chat_id": GROUP, "message_ids": [625]}])
+        self.membership(uid=52)
+        self.gate.receive([self.group_event(628, NOW + 1, new_chat_members=[{"id": 52}]),
+                           self.group_event(627, NOW, uid=52)])
+        self.drain()
+        self.assertEqual(self.api.params("deleteMessages")[-1]["message_ids"], [627])
+
+    def test_queued_join_does_not_delay_cleanup(self):
+        self.seq = 2
+        self.gate.receive([self.join_event(1, USER), self.join_event(2, 52),
+                           self.group_event(630, new_chat_members=[{"id": USER}]),
+                           self.group_event(631), self.group_event(632, NOW - 2, uid=52)])
+        asyncio.run(self.gate.flush())
+        self.assertEqual(self.api.params("deleteMessages"), [{"chat_id": GROUP, "message_ids": [631, 632]}])
+        self.assertFalse(self.api.params("restrictChatMember"))
+
+    def test_rejoining_existing_member_keeps_links_from_before_departure(self):
+        self.gate.receive([self.group_event(520, entities=[{"type": "url"}])])
+        self.now += 1
+        self.membership("member", "left")
+        self.now += 1
+        self.membership()
+        self.assertFalse(self.api.params("deleteMessages"))
+
+    def test_rejoin_in_same_second_keeps_messages_from_before_leave(self):
+        self.gate.receive([self.group_event(540)])
+        self.membership("member", "left")
+        self.gate.receive([self.group_event(541, new_chat_members=[{"id": USER}]), self.group_event(542)])
+        asyncio.run(self.gate.flush())
+        self.assertEqual(self.api.params("deleteMessages"), [{"chat_id": GROUP, "message_ids": [542]}])
+        self.membership()
+        self.message("009531")
+        self.assertEqual([r[0] for r in self.db.execute("SELECT mid FROM group_messages")], [540])
+
+    def test_rejoin_without_notice_respects_previous_leave_in_same_second(self):
+        self.gate.receive([self.group_event(543)])
+        self.membership("member", "left")
+        self.gate.receive([self.group_event(544)])
+        self.membership()
+        self.message("009531")
+        self.assertEqual([r[0] for r in self.db.execute("SELECT mid FROM group_messages")], [543])
+
+    def test_same_batch_leave_and_rejoin_keeps_normal_post_even_before_queue_drains(self):
+        self.gate.receive([
+            self.group_event(650, text="before leaving"),
+            self.group_event(651, left_chat_member={"id": USER}),
+            self.join_event(3, USER),
+        ])
+        self.seq = 3
+        self.gate.receive([self.group_event(652, text="after rejoining")])
+        asyncio.run(self.gate.flush())
+        self.assertFalse(any(650 in row["message_ids"] for row in self.api.params("deleteMessages")))
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        self.drain()
+        self.message("009531")
+        self.assertEqual([r[0] for r in self.db.execute("SELECT mid FROM group_messages")], [650])
+
+    def test_prior_leave_does_not_close_later_notice_in_same_batch(self):
+        self.gate.receive([
+            self.group_event(660), self.group_event(661, left_chat_member={"id": USER}),
+            self.group_event(662, new_chat_members=[{"id": USER}]), self.group_event(663),
+        ])
+        self.drain()
+        self.assertEqual(self.api.params("deleteMessages"), [{"chat_id": GROUP, "message_ids": [663]}])
+
+    def test_expired_notice_does_not_retroactively_delete_normal_messages_on_exit(self):
+        self.gate.receive([self.group_event(670, new_chat_members=[{"id": USER}])])
+        self.now += 700
+        self.gate.receive([self.group_event(671, NOW + 599), self.group_event(672, NOW + 600),
+                           self.group_event(673, NOW + 699)])
+        self.drain()
+        self.membership("member", "left")
+        self.gate.receive([self.group_event(674, NOW + 650)])
+        self.drain()
+        self.assertEqual(self.api.params("deleteMessages"), [{"chat_id": GROUP, "message_ids": [671]}])
+
+    def test_admin_join_notice_cannot_start_cleanup_after_exemption(self):
+        self.membership(new="administrator")
+        self.gate.receive([self.group_event(680, new_chat_members=[{"id": USER}]), self.group_event(681, NOW + 1)])
+        self.drain()
+        self.assertFalse(self.api.calls)
+
+    def test_same_second_rejoin_without_any_departure_signal_cleans_whole_second(self):
+        self.membership()
+        self.now += 8
+        self.message("009531")
+        self.gate.receive([self.group_event(690, self.now), self.group_event(691, self.now, uid=52)])
+        self.membership()
+        self.gate.receive([self.group_event(692, self.now)])
+        self.drain()
+        self.assertEqual([r[0] for r in self.db.execute("SELECT mid FROM group_messages")], [691])
+
+    def test_only_target_group_and_unverified_sender_are_cleaned(self):
+        self.membership(uid=52)
+        self.message("009531", uid=52)
+        self.api.calls.clear()
+        self.now += 2
+        # A different group can reuse a message ID. Only the current sender in this group matters.
+        elsewhere = self.group_event(700, self.now)
+        elsewhere["message"]["chat"]["id"] = -100222
+        normal = self.group_event(700, self.now, uid=53, text="normal")
+        normal["message"]["from"]["first_name"] = "<A&B>"
+        reply = self.group_event(701, self.now, uid=52, reply_to_message={"from": {"id": USER}})
+        forwarded = self.group_event(702, self.now, uid=53, forward_origin={"sender_user": {"id": USER}})
+        ad = self.group_event(703, self.now, text="ad", reply_to_message=normal["message"])
+        self.gate.receive([elsewhere, normal, reply, forwarded, ad])
+        self.membership(actor=OWNER)
+        self.gate.receive([self.group_event(704, self.now, uid=OWNER), self.group_event(705, self.now, uid=52),
+                           self.group_event(706, self.now, photo=[{}])])
+        self.drain()
+        self.now += 600
+        self.drain()
+        self.assertEqual([p["user_id"] for p in self.api.params("unbanChatMember")], [USER])
+        deletes = [p for p in self.api.params("deleteMessages") if max(p["message_ids"]) >= 700]
+        self.assertEqual(deletes, [{"chat_id": GROUP, "message_ids": [703]}, {"chat_id": GROUP, "message_ids": [706]}])
+        self.assertEqual([r[0] for r in self.db.execute("SELECT mid FROM group_messages ORDER BY mid")],
+                         [700, 701, 702, 704, 705])
+
+    def test_leave_notice_stops_pending_and_keeps_late_cleanup(self):
+        self.membership()
+        self.now += 6
+        self.gate.receive([
+            self.group_event(560, self.now), self.group_event(561, self.now, left_chat_member={"id": USER}),
+            self.group_event(562, self.now + 1),
+        ])
+        self.drain()
+        self.assertIsNone(self.gate.pending(USER))
+        self.gate.receive([self.group_event(559, NOW + 3)])
+        self.drain()
+        self.assertEqual([r[0] for r in self.db.execute("SELECT mid FROM group_messages")], [562])
+
+    def test_manual_ban_in_backlog_still_removes_ad_without_sending_a_stale_reminder(self):
+        join = self.join_event(1, USER)
+        self.seq = 1
+        ad = self.group_event(530, text="ad")
+        ban = self.join_event(3, USER)
+        ban["chat_member"]["old_chat_member"]["status"] = "member"
+        ban["chat_member"]["new_chat_member"]["status"] = "kicked"
+        ban["chat_member"]["from"] = {"id": OWNER}
+        ban["chat_member"]["date"] += 10
+        self.now += 11
+        self.gate.receive([join, ad, ban])
+        self.drain()
+        self.assertEqual(self.api.calls, [("deleteMessages", {"chat_id": GROUP, "message_ids": [530]})])
+        self.assertIsNone(self.gate.pending(USER))
+        self.seq = ban["update_id"]
+        self.gate.receive([self.group_event(529, NOW - 1, entities=[{"type": "url"}])])
+        self.drain()
+        self.assertEqual(self.api.params("deleteMessages")[-1]["message_ids"], [529])
 
     def test_early_flood_across_batches_and_restart_only_deletes_this_members_new_messages(self):
         self.gate.receive([
@@ -395,6 +671,30 @@ class GateTest(unittest.TestCase):
         self.assertEqual(self.api.params("deleteMessages"), [{"chat_id": GROUP, "message_ids": [500, 501]}])
         self.assertIsNone(self.gate.pending(USER))
 
+    def test_rejected_mute_for_present_user_keeps_cleaning_until_verified(self):
+        with patch.object(self.gate, "restrict", side_effect=TelegramError("rejected", 400)):
+            with self.assertLogs(level="WARNING"):
+                self.membership()
+            self.assertIsNotNone(self.gate.pending(USER))
+            self.now += 30
+            self.gate.receive([self.group_event(550, self.now)])
+            self.message("009531")
+            self.gate.receive([self.group_event(551, self.now)])
+            self.drain()
+        self.assertIsNone(self.gate.pending(USER))
+        self.assertEqual([r[0] for r in self.db.execute("SELECT mid FROM group_messages")], [551])
+
+    def test_rejected_mute_does_not_exempt_member_from_timeout_after_restart(self):
+        with patch.object(self.gate, "restrict", side_effect=TelegramError("rejected", 400)):
+            with self.assertLogs(level="WARNING"):
+                self.membership()
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        self.now += 600
+        self.drain()
+        self.assertEqual(self.api.params("unbanChatMember"), [
+            {"chat_id": GROUP, "user_id": USER, "only_if_banned": False}])
+        self.assertIsNone(self.gate.pending(USER))
+
     def join_event(self, seq, uid):
         user = {"id": uid, "first_name": "Tester", "is_bot": False}
         return {"update_id": seq, "chat_member": {
@@ -422,8 +722,12 @@ class GateTest(unittest.TestCase):
                 if len(offsets) == 2:
                     if not first_started.wait(2):
                         timed_out.set()
-                    self.seq = 1
-                    return [self.group_event(1001)] + [self.join_event(i, i + 100) for i in range(3, 13)]
+                    muted_update = self.join_event(2, USER)
+                    muted_update["chat_member"]["old_chat_member"]["status"] = "member"
+                    muted_update["chat_member"]["new_chat_member"].update(status="restricted", is_member=True)
+                    self.seq = 2
+                    return [muted_update, self.group_event(1001)] + [
+                        self.join_event(i, i + 100) for i in range(4, 14)]
                 for event in (reminders_started, muted, deleted):
                     if not event.wait(2):
                         timed_out.set()
@@ -450,9 +754,9 @@ class GateTest(unittest.TestCase):
         self.gate.api = api
         with self.assertRaisesRegex(TelegramError, "end test"):
             asyncio.run(serve(self.gate))
-        self.assertEqual(offsets, [0, 2, 13])
+        self.assertEqual(offsets, [0, 2, 14])
         self.assertFalse(timed_out.is_set())
-        self.assertEqual(other_mutes, set(range(103, 113)))
+        self.assertEqual(other_mutes, set(range(104, 114)))
         self.assertTrue(deleted.is_set())
 
     def test_restart_drains_backlog_before_expiring_a_timely_reply(self):

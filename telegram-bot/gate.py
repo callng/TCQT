@@ -40,6 +40,7 @@ OWNER_HELP = (
     "规则变更只影响后续入群的成员。"
 )
 RULES = {"timeout": (30, 86400), "attempts": (1, 10), "cooldown": (60, 86400)}
+JOIN_SKEW = 15  # Look back only when no join notice or previous membership boundary is known.
 
 
 def present(member):
@@ -80,6 +81,9 @@ class Gate:
                 seq INTEGER PRIMARY KEY, uid INTEGER, payload TEXT
             );
             CREATE INDEX IF NOT EXISTS inbox_member ON inbox(uid, seq);
+            CREATE TABLE IF NOT EXISTS join_windows (
+                uid INTEGER PRIMARY KEY, notice_mid INTEGER, started INTEGER, ends INTEGER
+            );
             CREATE TABLE IF NOT EXISTS group_messages (
                 mid INTEGER PRIMARY KEY, uid INTEGER, sent INTEGER, seq INTEGER, due INTEGER
             );
@@ -100,6 +104,28 @@ class Gate:
                 db.execute("ALTER TABLE pending ADD COLUMN start_seq INTEGER DEFAULT 0")
             if "challenge" not in columns:
                 db.execute("ALTER TABLE pending ADD COLUMN challenge TEXT")
+            if "mute_failed" not in columns:
+                db.execute("ALTER TABLE pending ADD COLUMN mute_failed INTEGER DEFAULT 0")
+            if not any(col["name"] == "can_close" for col in db.execute("PRAGMA table_info(inbox)")):
+                db.execute("ALTER TABLE inbox ADD COLUMN can_close INTEGER DEFAULT 1")
+            if not any(col["name"] == "opened_seq" for col in db.execute("PRAGMA table_info(join_windows)")):
+                db.execute("ALTER TABLE join_windows ADD COLUMN opened_seq INTEGER DEFAULT 0")
+            upgrade_windows = not any(col["name"] == "notice_mid" for col in db.execute("PRAGMA table_info(closed)"))
+            if upgrade_windows:
+                db.execute("ALTER TABLE closed ADD COLUMN notice_mid INTEGER")
+                # Old early windows survived verification. Never reuse them for another join.
+                db.execute("""
+                    DELETE FROM join_windows WHERE EXISTS (
+                        SELECT 1 FROM closed WHERE uid = join_windows.uid AND ended >= join_windows.started
+                    )
+                """)
+            db.execute("""
+                INSERT OR IGNORE INTO join_windows (uid, started, ends)
+                SELECT uid, joined, deadline FROM pending
+            """)
+            if upgrade_windows:
+                for row in db.execute("SELECT uid FROM pending"):
+                    self.flag_messages(row["uid"])
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS pending_challenge ON pending(challenge)")
             # Preserve attempts and deadlines when upgrading from the time-based version.
             for row in db.execute("SELECT uid, deadline FROM pending WHERE challenge IS NULL").fetchall():
@@ -120,9 +146,9 @@ class Gate:
             self.polled_until = self.now()
         if not updates:
             return
-        touched = set()
+        touched = {}
         with self.db:
-            offset = self.db.execute("SELECT next_update FROM settings").fetchone()[0]
+            offset, enabled, timeout = self.db.execute("SELECT next_update, enabled, timeout FROM settings").fetchone()
             first = offset
             for update in updates:
                 seq = update["update_id"]
@@ -132,49 +158,110 @@ class Gate:
                 event = update.get("chat_member")
                 msg = update.get("message") or update.get("edited_message")
                 if event and event["chat"]["id"] == self.chat:
-                    uid = event["new_chat_member"]["user"]["id"]
+                    new = event["new_chat_member"]
+                    # Skip mute echoes so a slow verification prompt cannot hold up cleanup.
+                    if new["status"] == "restricted" and present(new) and present(event["old_chat_member"]):
+                        continue
+                    uid = new["user"]["id"]
+                    joining = (not present(event["old_chat_member"]) and present(new)
+                               and new["status"] in ("member", "restricted"))
+                    if joining and enabled and not new["user"]["is_bot"]:
+                        self.open_join_window(uid, event["date"], timeout, seq)
+                        touched[uid] = 0
+                    can_close = not joining
                     payload = {"chat_member": {
                         "date": event["date"], "from": {"id": event["from"]["id"]},
-                        "new_chat_member": event["new_chat_member"],
+                        "new_chat_member": new,
                         "old_chat_member": event["old_chat_member"],
                         "via_join_request": event.get("via_join_request"),
                         "invite_link": bool(event.get("invite_link") or event.get("via_chat_folder_invite_link")),
                     }}
+                elif msg and msg["chat"]["id"] == self.chat and msg.get("new_chat_members"):
+                    # The sender may be the inviter. Only the listed newcomers are subject to cleanup.
+                    if not enabled:
+                        continue
+                    for user in msg["new_chat_members"]:
+                        if user.get("is_bot"):
+                            continue
+                        uid = user["id"]
+                        self.open_join_window(uid, msg["date"], timeout, seq, msg["message_id"])
+                        touched[uid] = 0
+                    continue
+                elif msg and msg["chat"]["id"] == self.chat and msg.get("left_chat_member"):
+                    # Order a leave notice with replies, even if chat_member is still in transit.
+                    user = msg["left_chat_member"]
+                    uid = user["id"]
+                    can_close = True
+                    payload = {"chat_member": {
+                        "date": msg["date"], "new_chat_member": {"status": "left", "user": user},
+                    }}
                 elif msg and msg.get("from") and not msg["from"]["is_bot"] and not msg.get("sender_chat"):
                     uid = msg["from"]["id"]
                     if msg["chat"]["id"] == self.chat:
-                        if msg.get("new_chat_members") or msg.get("left_chat_member") or not msg["message_id"]:
+                        if not msg["message_id"]:
                             continue
-                        self.db.execute("INSERT OR IGNORE INTO group_messages(mid, uid, sent, seq) VALUES (?,?,?,?)",
-                                        (msg["message_id"], uid, msg["date"], seq))
-                        touched.add(uid)
+                        self.db.execute("""
+                            INSERT OR IGNORE INTO group_messages(mid, uid, sent, seq) VALUES (?,?,?,?)
+                        """, (msg["message_id"], uid, msg["date"], seq))
+                        touched.setdefault(uid, first)
                         continue
                     if msg["chat"]["type"] != "private" or not msg.get("text") or "message" not in update:
                         continue
                     text = msg["text"].strip()
+                    code = text if re.fullmatch("[0-9]{6}", text) else None
+                    can_close = code is not None
                     payload = {"message": {
                         "from": {"id": uid, "first_name": msg["from"]["first_name"]},
                         "date": msg["date"], "message_id": msg["message_id"],
                         "command": text if text.startswith("/") and text.split()[0] != "/start" else None,
-                        "code": text if re.fullmatch("[0-9]{6}", text) else None,
+                        "code": code,
                     }}
                 else:
                     continue
-                self.db.execute("INSERT INTO inbox VALUES (?,?,?)", (seq, uid, json.dumps(payload)))
-            for uid in touched:
-                self.flag_messages(uid, first)
+                self.db.execute("INSERT INTO inbox VALUES (?,?,?,?)", (seq, uid, json.dumps(payload), can_close))
+            for uid, start in touched.items():
+                self.flag_messages(uid, start)
             self.db.execute("UPDATE settings SET next_update = ?", (offset,))
 
+    def open_join_window(self, uid, joined, timeout, seq, notice_mid=None):
+        # Use the earliest confirmed join. A notice also orders posts within that second.
+        started = joined
+        if notice_mid is not None:
+            if self.db.execute("""
+                SELECT 1 FROM closed WHERE uid = :uid AND (ended > :joined
+                    OR (ended = :joined AND (joined IS NOT NULL OR last_seq IS NULL)))
+                UNION ALL SELECT 1 FROM pending WHERE uid = :uid AND joined < :joined
+            """, {"uid": uid, "joined": joined}).fetchone():
+                return
+        else:
+            window = self.db.execute("SELECT * FROM join_windows WHERE uid = ?", (uid,)).fetchone()
+            if window and window["started"] <= joined < window["ends"]:
+                return
+            if not window and not self.db.execute("""
+                SELECT 1 FROM closed WHERE uid = ?
+                UNION ALL SELECT 1 FROM inbox WHERE uid = ? AND can_close
+            """, (uid, uid)).fetchone():
+                started -= JOIN_SKEW
+        self.db.execute("""
+            INSERT OR REPLACE INTO join_windows (uid, notice_mid, started, ends, opened_seq) VALUES (?,?,?,?,?)
+        """, (uid, notice_mid, started, joined + timeout, seq))
+
     def flag_messages(self, uid, first=0):
-        # A queued reply/leave can close this window. Don't look past it until processed.
+        # Resolve a queued reply/leave before deleting either a later post or a rejoin's backlog.
         changed = self.db.execute("""
             UPDATE group_messages AS m
             SET due = COALESCE((SELECT max(due) FROM group_messages WHERE due IS NOT NULL), 0)
-            WHERE uid = ? AND seq >= ? AND due IS NULL AND (
-                EXISTS (SELECT 1 FROM pending p WHERE p.uid = m.uid AND m.sent >= p.joined
-                        AND NOT EXISTS (SELECT 1 FROM inbox i WHERE i.uid = m.uid
-                                        AND i.seq > p.start_seq AND i.seq < m.seq))
+            WHERE uid = ? AND seq >= ? AND due IS NULL
+            AND NOT EXISTS (SELECT 1 FROM closed prev WHERE prev.uid = m.uid AND prev.joined IS NULL
+                            AND prev.ended = m.sent AND m.seq <= prev.last_seq)
+            AND (
+                EXISTS (SELECT 1 FROM join_windows w LEFT JOIN pending p ON p.uid = w.uid
+                        WHERE w.uid = m.uid AND m.sent >= w.started AND m.mid > COALESCE(w.notice_mid, 0)
+                        AND (p.uid IS NOT NULL OR m.sent < w.ends)
+                        AND NOT EXISTS (SELECT 1 FROM inbox i WHERE i.uid = m.uid AND i.can_close
+                                        AND i.seq > COALESCE(p.start_seq, 0) AND i.seq < max(m.seq, w.opened_seq)))
                 OR EXISTS (SELECT 1 FROM closed c WHERE c.uid = m.uid AND m.sent >= c.joined
+                           AND m.mid > COALESCE(c.notice_mid, 0)
                            AND (m.sent < c.ended OR (m.sent = c.ended AND
                                 (c.last_seq IS NULL OR m.seq <= c.last_seq))))
             )
@@ -182,13 +269,32 @@ class Gate:
         if changed:
             self.cleanup.set()
 
+    def close_join_window(self, uid, ended, seq):
+        # Keep the original lower bound for late posts and edits, also across a restart.
+        # An earlier exit cannot close a later rejoin or extend an expired notice.
+        window = self.db.execute("""
+            SELECT started, notice_mid FROM join_windows WHERE uid = :uid AND started <= :ended
+            AND (EXISTS (SELECT 1 FROM pending WHERE uid = :uid)
+                 OR (ends > :ended AND (:seq IS NULL OR opened_seq <= :seq)))
+        """, {"uid": uid, "ended": ended, "seq": seq}).fetchone()
+        self.db.execute("""
+            INSERT INTO closed (uid, joined, ended, last_seq, notice_mid) VALUES (?,?,?,?,?)
+        """, (uid, window and window["started"], ended, seq, window and window["notice_mid"]))
+        if window:
+            self.db.execute("DELETE FROM join_windows WHERE uid = ?", (uid,))
+            self.flag_messages(uid)
+
     async def flush(self):
         self.cleanup.clear()
         while True:
-            ids = [r[0] for r in self.db.execute(
-                "SELECT mid FROM group_messages WHERE due <= ? ORDER BY due, mid LIMIT 100", (self.now(),))]
-            if not ids:
+            messages = self.db.execute("""
+                SELECT mid, sent FROM group_messages WHERE due <= ? ORDER BY due, mid LIMIT 100
+            """, (self.now(),)).fetchall()
+            if not messages:
                 return
+            ids = [m["mid"] for m in messages]
+            age = self.now() - min(m["sent"] for m in messages)
+            logging.info("请求删除群消息 %s，最早一条已发出 %d 秒", ids, max(0, age))
             await self.remove_ads(ids)
 
     async def remove_ads(self, ids):
@@ -245,6 +351,8 @@ class Gate:
         now = self.now()
         with self.db:
             self.db.execute("DELETE FROM cooling WHERE expires <= ?", (now,))
+            self.db.execute("DELETE FROM join_windows WHERE ends < ? AND uid NOT IN (SELECT uid FROM pending)",
+                            (now - 86400,))
             self.db.execute("DELETE FROM closed WHERE ended < ?", (now - 86400,))
             self.db.execute("DELETE FROM group_messages WHERE sent < ? AND due IS NULL", (now - 86400,))
             self.db.execute("DELETE FROM group_messages WHERE sent <= ?", (now - 172800,))
@@ -257,6 +365,13 @@ class Gate:
 
     def pending(self, uid):
         return self.db.execute("SELECT * FROM pending WHERE uid = ?", (uid,)).fetchone()
+
+    def departure_queued(self, uid, seq):
+        for item in self.db.execute("SELECT payload FROM inbox WHERE uid = ? AND seq > ?", (uid, seq)):
+            event = json.loads(item["payload"]).get("chat_member")
+            if event and not present(event["new_chat_member"]):
+                return True
+        return False
 
     async def send(self, chat, text, **options):
         try:
@@ -285,9 +400,8 @@ class Gate:
     async def finish(self, row, ended, seq=None, message_id=None):
         uid = row["uid"]
         with self.db:
-            self.db.execute("INSERT INTO closed VALUES (?,?,?,?)", (uid, row["joined"], ended, seq))
+            self.close_join_window(uid, ended, seq)
             self.db.execute("DELETE FROM pending WHERE uid = ?", (uid,))
-            self.flag_messages(uid)
         await self.delete(uid, row["prompt"], message_id)
         await self.delete(self.chat, row["reminder"])
 
@@ -296,7 +410,6 @@ class Gate:
         await self.call("unbanChatMember", chat_id=self.chat, user_id=uid, only_if_banned=False)
 
     async def membership(self, event, seq):
-        old = event["old_chat_member"]
         new = event["new_chat_member"]
         user = new["user"]
         uid = user["id"]
@@ -304,9 +417,17 @@ class Gate:
         if not present(new) or new["status"] in ("administrator", "creator"):
             if row:
                 await self.finish(row, event["date"], seq)
+            elif present(new):
+                # An exempt admin has no unverified session or departure to backfill.
+                with self.db:
+                    self.db.execute("DELETE FROM join_windows WHERE uid = ? AND started <= ?", (uid, event["date"]))
+                    self.db.execute("INSERT INTO closed (uid, ended) VALUES (?,?)", (uid, event["date"]))
+            else:
+                with self.db:
+                    self.close_join_window(uid, event["date"], seq)
             return
+        old = event["old_chat_member"]
         if present(old):
-            # Our own restriction also produces a chat_member update.
             if row and new["status"] == "member" and old["status"] == "restricted":
                 await self.finish(row, event["date"], seq)
             return
@@ -318,8 +439,7 @@ class Gate:
         if self.db.execute("SELECT 1 FROM cooling WHERE uid = ? AND expires > ?", (uid, joined)).fetchone():
             await self.kick(uid)
             with self.db:
-                self.db.execute("INSERT INTO closed VALUES (?,?,?,NULL)", (uid, joined, self.now()))
-                self.flag_messages(uid)
+                self.close_join_window(uid, self.now(), None)
             return
         settings = self.db.execute("SELECT * FROM settings").fetchone()
         if not row and not settings["enabled"]:
@@ -340,14 +460,31 @@ class Gate:
                     VALUES (?, ?, ?, ?, ?, ?, ?)
                 """, (uid, joined, joined + settings["timeout"], settings["attempts"],
                       settings["cooldown"], self.new_challenge(), seq))
+                self.open_join_window(uid, joined, settings["timeout"], seq)
                 self.flag_messages(uid)
             row = self.pending(uid)
+        if self.departure_queued(uid, seq):
+            return
         try:
             await self.restrict(uid, muted=True)
         except TelegramError as error:
-            if error.code == 400:
+            if error.code != 400:
+                raise
+            # A rejected mute alone is not evidence that the user has left.
+            try:
+                member = await self.call("getChatMember", chat_id=self.chat, user_id=uid)
+            except TelegramError as lookup:
+                if lookup.code == 400:
+                    await self.finish(row, self.now())
+                raise
+            if not present(member) or member["status"] in ("administrator", "creator"):
                 await self.finish(row, self.now())
-            raise
+                return
+            logging.warning("成员 %s 禁言失败，继续验证和清理群消息，%s", uid, error)
+            with self.db:
+                self.db.execute("UPDATE pending SET mute_failed = 1 WHERE uid = ?", (uid,))
+        if self.departure_queued(uid, seq):
+            return
         seconds = row["deadline"] - joined
         button = {"inline_keyboard": [[{
             "text": "私聊验证", "url": f"https://t.me/{self.username}?start=verify",
@@ -385,18 +522,20 @@ class Gate:
             await self.prompt(row)
             return
         if hmac.compare_digest(code, group_code(self.key, row["challenge"])):
-            await self.restrict(uid, muted=False)
+            if not row["mute_failed"]:
+                await self.restrict(uid, muted=False)
             await self.finish(row, sent, seq, msg["message_id"])
             await self.send(self.chat, f"{mention(user)} 验证通过，用时 {sent - row['joined']} 秒。")
-            await self.send(uid, "验证通过，已解除禁言。")
+            await self.send(uid, "验证通过。" if row["mute_failed"] else "验证通过，已解除禁言。")
             return
 
         remaining = row["remaining"] - 1
         if remaining:
-            await self.delete(uid, msg["message_id"])
             with self.db:
                 self.db.execute("UPDATE pending SET remaining = ? WHERE uid = ?", (remaining, uid))
                 self.db.execute("DELETE FROM inbox WHERE seq = ?", (seq,))
+                self.flag_messages(uid)
+            await self.delete(uid, msg["message_id"])
             await self.prompt(self.pending(uid), wrong=True)
             return
 
@@ -432,7 +571,8 @@ class Gate:
         uid = row["uid"]
         member = await self.call("getChatMember", chat_id=self.chat, user_id=uid)
         # Never undo an existing ban or a moderator's manual release.
-        if member["status"] == "restricted" and member["is_member"]:
+        if ((member["status"] == "restricted" and member["is_member"])
+                or (row["mute_failed"] and member["status"] == "member")):
             await self.kick(uid)
             await self.send(uid, "验证超时，已移出群组。可立即重新加入。")
         await self.finish(row, self.now())
