@@ -306,7 +306,7 @@ interface DexKitTask {
         cache: MutableMap<String, String>,
         tracker: DexKitLookupTracker
     ) {
-        activeQueries().forEach { (name, matcher) ->
+        activeQueries().forEach { [name, matcher] ->
             lookup(name, bridge, cache, tracker) {
                 when (matcher) {
                     is FindClass -> {
