@@ -510,6 +510,8 @@ class Gate:
         if self.departure_queued(uid, seq):
             return
         seconds = row["deadline"] - joined
+        cooldown = row["cooldown"]
+        rejoin = f"并需要等待 {cooldown} 秒后才可申请重新加入" if cooldown else "，可立即申请重新加入"
         keyboard = [
             [{"text": "私聊验证", "url": f"https://t.me/{self.username}?start=verify"},
              {"text": "直接通过", "callback_data": "approve"}],
@@ -517,7 +519,7 @@ class Gate:
              {"text": "永久封禁", "callback_data": "ban"}],
         ]
         reminder = await self.send(
-            self.chat, f"{mention(user)}，请在 {seconds} 秒内私聊机器人完成 TCQT 验证，超时将移出群组。",
+            self.chat, f"{mention(user)}，请在 {seconds} 秒内私聊机器人完成 TCQT 验证，超时将移出群组{rejoin}。",
             reply_markup={"inline_keyboard": keyboard},
         )
         with self.db:
@@ -610,8 +612,10 @@ class Gate:
         uid = row["uid"]
         cooldown = row["cooldown"]
         if cooldown:
-            until = self.now() + cooldown
-            await self.call("banChatMember", chat_id=self.chat, user_id=uid, until_date=until)
+            # Start the cooldown after queueing. Telegram treats bans under 30 seconds as permanent.
+            async with self.moderation:
+                until = self.now() + cooldown
+                await asyncio.to_thread(self.api, "banChatMember", chat_id=self.chat, user_id=uid, until_date=until)
             with self.db:
                 self.db.execute("INSERT OR REPLACE INTO cooling VALUES (?, ?)", (uid, until))
         else:
@@ -640,8 +644,8 @@ class Gate:
         # Never undo an existing ban or a moderator's manual release.
         if ((member["status"] == "restricted" and member["is_member"])
                 or (row["mute_failed"] and member["status"] == "member")):
-            await self.kick(uid)
-            await self.send(uid, "验证超时，已移出群组。可立即重新加入。")
+            wait = await self.reject(row)
+            await self.send(uid, f"验证超时，已移出群组。{wait}可申请重新加入。")
         await self.finish(row, self.now())
 
     async def command(self, uid, text):

@@ -294,7 +294,7 @@ class GateTest(unittest.TestCase):
         self.assertFalse(self.gate.ready())
         self.assertEqual(len(self.api.params("banChatMember")), 1)
 
-    def test_verified_or_timed_out_session_cannot_be_banned_from_its_reminder(self):
+    def test_verified_or_timed_out_session_cannot_be_permanently_banned_from_its_reminder(self):
         self.membership()
         old = self.gate.pending(USER)["reminder"]
         self.message("009531")
@@ -306,8 +306,8 @@ class GateTest(unittest.TestCase):
         self.gate.receive([self.click("永久封禁")])
         self.drain()
         self.assertIsNone(self.gate.pending(USER))
-        self.assertFalse(self.api.params("banChatMember"))
-        self.assertEqual(len(self.api.params("unbanChatMember")), 1)
+        self.assertEqual(self.api.params("banChatMember"),
+                         [{"chat_id": GROUP, "user_id": USER, "until_date": self.now + 300}])
 
     def test_simultaneous_joins_redraw_duplicate_and_isolate_answers(self):
         with patch("gate.secrets.randbelow", side_effect=[8, 8, 72918463]):
@@ -413,17 +413,60 @@ class GateTest(unittest.TestCase):
         self.membership()
         self.assertEqual([r[0] for r in self.db.execute("SELECT mid FROM group_messages")], [580])
 
-    def test_timeout_no_ban_even_after_restart(self):
+    def test_timeout_uses_announced_cooldown_after_restart(self):
         self.membership()
+        self.assertIn("请在 600 秒内私聊机器人完成 TCQT 验证，超时将移出群组并需要等待 300 秒后才可申请重新加入。",
+                      self.api.params("sendMessage")[0]["text"])
+        self.message("/cooldown 60", OWNER)
         self.now += 599
         self.drain()
         self.assertIsNotNone(self.gate.pending(USER))
         self.now += 1
         self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
         self.drain()
+        self.assertIsNone(self.gate.pending(USER))
+        self.assertEqual(self.api.params("banChatMember"),
+                         [{"chat_id": GROUP, "user_id": USER, "until_date": NOW + 900}])
+        self.assertFalse(self.api.params("unbanChatMember"))
+        self.assertIn("300 秒后可申请重新加入", self.api.params("sendMessage")[-1]["text"])
+        self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
+        self.now += 299
+        self.membership()
+        self.assertIsNone(self.gate.pending(USER))
+        self.now += 1
+        self.gate.prune()
+        self.membership()
+        self.assertEqual(self.gate.pending(USER)["cooldown"], 60)
+        self.assertIn("等待 60 秒", self.api.params("sendMessage")[-2]["text"])
+        self.assertEqual(len(self.api.params("unbanChatMember")), 1)
+
+    def test_cooldown_starts_when_the_ban_request_leaves_the_queue(self):
+        self.message("/cooldown 60", OWNER)
+        self.membership()
+        self.now += 600
+
+        async def run():
+            self.gate.moderation = asyncio.Semaphore(1)
+            async with self.gate.moderation:
+                ban = asyncio.create_task(self.gate.reject(self.gate.pending(USER)))
+                await asyncio.sleep(0)
+                self.now += 5
+            await ban
+
+        asyncio.run(run())
+        self.assertEqual(self.api.params("banChatMember")[0]["until_date"], self.now + 60)
+        self.assertEqual(self.db.execute("SELECT expires FROM cooling").fetchone()[0], self.now + 60)
+
+    def test_timeout_without_cooldown_allows_immediate_rejoin(self):
+        self.message("/cooldown 0", OWNER)
+        self.membership()
+        self.assertIn("超时将移出群组，可立即申请重新加入。", self.api.params("sendMessage")[-2]["text"])
+        self.now += 600
+        self.drain()
         self.assertEqual(self.api.params("unbanChatMember"),
                          [{"chat_id": GROUP, "user_id": USER, "only_if_banned": False}])
         self.assertFalse(self.api.params("banChatMember"))
+        self.assertIn("现在可申请重新加入", self.api.params("sendMessage")[-1]["text"])
         self.membership()
         self.assertEqual(self.gate.pending(USER)["deadline"], NOW + 1200)
 
@@ -432,7 +475,8 @@ class GateTest(unittest.TestCase):
         self.now = NOW + 600
         self.message("009531")
         self.assertIsNone(self.gate.pending(USER))
-        self.assertEqual(len(self.api.params("unbanChatMember")), 1)
+        self.assertEqual(self.api.params("banChatMember"),
+                         [{"chat_id": GROUP, "user_id": USER, "until_date": NOW + 900}])
 
     def test_live_owner_only_and_rule_snapshot(self):
         self.api.members[50] = {"status": "administrator", "can_restrict_members": True}
@@ -479,6 +523,7 @@ class GateTest(unittest.TestCase):
         self.now += 600
         self.drain()
         self.assertFalse(self.api.params("unbanChatMember"))
+        self.assertFalse(self.api.params("banChatMember"))
 
     def group_event(self, mid, sent=NOW, uid=USER, **extra):
         self.seq += 1
@@ -702,7 +747,7 @@ class GateTest(unittest.TestCase):
         self.drain()
         self.now += 600
         self.drain()
-        self.assertEqual([p["user_id"] for p in self.api.params("unbanChatMember")], [USER])
+        self.assertEqual([p["user_id"] for p in self.api.params("banChatMember")], [USER])
         deletes = [p for p in self.api.params("deleteMessages") if max(p["message_ids"]) >= 700]
         self.assertEqual(deletes, [{"chat_id": GROUP, "message_ids": [703]}, {"chat_id": GROUP, "message_ids": [706]}])
         self.assertEqual([r[0] for r in self.db.execute("SELECT mid FROM group_messages ORDER BY mid")],
@@ -854,8 +899,8 @@ class GateTest(unittest.TestCase):
         self.gate = Gate(self.db, self.api, GROUP, "TestBot", KEY)
         self.now += 600
         self.drain()
-        self.assertEqual(self.api.params("unbanChatMember"), [
-            {"chat_id": GROUP, "user_id": USER, "only_if_banned": False}])
+        self.assertEqual(self.api.params("banChatMember"), [
+            {"chat_id": GROUP, "user_id": USER, "until_date": NOW + 900}])
         self.assertIsNone(self.gate.pending(USER))
 
     def join_event(self, seq, uid):
@@ -935,6 +980,7 @@ class GateTest(unittest.TestCase):
         })
         self.assertIsNone(self.gate.pending(USER))
         self.assertFalse(self.api.params("unbanChatMember"))
+        self.assertFalse(self.api.params("banChatMember"))
         self.assertTrue(self.api.params("restrictChatMember")[-1]["permissions"]["can_send_messages"])
 
     def test_polling_until_timeout(self):
@@ -950,7 +996,7 @@ class GateTest(unittest.TestCase):
                 expired.wait(2)
                 raise TelegramError("stop polling", 409)
             result = self.api(method, **params)
-            if method == "unbanChatMember":
+            if method == "banChatMember":
                 expired.set()
             return result
 
