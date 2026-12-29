@@ -42,6 +42,9 @@ class FakeTelegram:
         uid = params.get("user_id")
         if method == "getChatMember":
             return self.members.get(uid, {"status": "member"})
+        if method == "getChatAdministrators":
+            return [{**member, "user": {"id": user_id, "is_bot": False}}
+                    for user_id, member in self.members.items() if member["status"] in ("creator", "administrator")]
         if method == "restrictChatMember":
             if params["permissions"]["can_send_messages"]:
                 self.members[uid] = {"status": "member"}
@@ -478,6 +481,53 @@ class GateTest(unittest.TestCase):
         self.assertEqual(self.api.params("banChatMember"),
                          [{"chat_id": GROUP, "user_id": USER, "until_date": NOW + 900}])
 
+    def test_group_and_private_menus_match_permissions(self):
+        self.api.members[50] = {"status": "administrator"}
+        asyncio.run(self.gate.register_menus())
+        menus = {(p["scope"]["type"], p["scope"].get("chat_id")): [c["command"] for c in p["commands"]]
+                 for p in self.api.params("setMyCommands")}
+        self.assertEqual(self.api.params("getChatAdministrators"), [{"chat_id": GROUP}])
+        self.assertEqual(menus, {
+            ("chat_administrators", GROUP): ["ping"],
+            ("all_private_chats", None): ["start", "help"],
+            ("chat", 50): ["start", "help", "ping"],
+            ("chat", OWNER): ["start", "help", "ping", "status", "enable", "disable",
+                              "timeout", "attempts", "cooldown"],
+        })
+
+    def test_private_slash_and_help_use_live_role_and_preserve_verification(self):
+        self.membership()
+        self.api.members[50] = {"status": "administrator"}
+        for text in ("/", "/help"):
+            self.message(text)
+            self.assertEqual(self.api.params("sendMessage")[-1]["text"], "/start 查看入群验证\n/help 查看可用命令")
+            self.message(text, 50)
+            help_text = self.api.params("sendMessage")[-1]["text"]
+            self.assertIn("/ping", help_text)
+            self.assertNotIn("/status", help_text)
+            self.message(text, OWNER)
+            self.assertIn("/timeout 600", self.api.params("sendMessage")[-1]["text"])
+        self.assertEqual(self.gate.pending(USER)["remaining"], 3)
+        self.message("/start verify")
+        self.assertIn("00000008", self.api.params("sendMessage")[-1]["text"])
+        self.api.members[OWNER] = {"status": "member"}
+        self.message("/", OWNER)
+        self.assertNotIn("/status", self.api.params("sendMessage")[-1]["text"])
+        self.assertEqual(self.api.params("deleteMyCommands")[-1], {"scope": {"type": "chat", "chat_id": OWNER}})
+
+    def test_private_menu_on_first_start_transfer_and_demotion(self):
+        self.message("/start", OWNER)
+        menu = self.api.params("setMyCommands")[-1]
+        self.assertEqual(menu["scope"], {"type": "chat", "chat_id": OWNER})
+        self.membership("creator", "administrator", uid=OWNER)
+        self.assertEqual([c["command"] for c in self.api.params("setMyCommands")[-1]["commands"]],
+                         ["start", "help", "ping"])
+        self.membership("administrator", "creator", uid=50)
+        self.assertEqual(self.api.params("setMyCommands")[-1],
+                         {"scope": {"type": "chat", "chat_id": 50}, "commands": menu["commands"]})
+        self.membership("administrator", "member", uid=OWNER)
+        self.assertEqual(self.api.params("deleteMyCommands"), [{"scope": menu["scope"]}])
+
     def test_ping_in_group_and_private_checks_current_role_and_replies_in_place(self):
         self.api.members[50] = {"status": "administrator", "can_restrict_members": False}
         for text, uid, group in [("/ping", OWNER, True), ("@testbot   /ping", 50, True),
@@ -552,7 +602,7 @@ class GateTest(unittest.TestCase):
     def test_isolation_leave_and_manual_ban(self):
         self.membership(chat=-123)
         self.membership(new="administrator")
-        self.assertFalse(self.api.calls)
+        self.assertEqual([method for method, _ in self.api.calls], ["setMyCommands"])
         self.membership()
         self.membership("member", "restricted")
         self.message("009531", uid=52)
@@ -756,6 +806,7 @@ class GateTest(unittest.TestCase):
 
     def test_admin_join_notice_cannot_start_cleanup_after_exemption(self):
         self.membership(new="administrator")
+        self.api.calls.clear()
         self.gate.receive([self.group_event(680, new_chat_members=[{"id": USER}]), self.group_event(681, NOW + 1)])
         self.drain()
         self.assertFalse(self.api.calls)

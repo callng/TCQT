@@ -31,15 +31,18 @@ PERMISSIONS = (
     "can_send_other_messages", "can_add_web_page_previews", "can_react_to_messages",
     "can_edit_tag", "can_change_info", "can_invite_users", "can_pin_messages", "can_manage_topics",
 )
-OWNER_HELP = (
-    "/ping 检查机器人响应\n"
-    "/status 查看规则和待验证人数\n"
-    "/enable 开启验证  /disable 暂停新验证\n"
-    "/timeout 600 验证时限（30–86400 秒）\n"
-    "/attempts 3 尝试次数（1–10）\n"
-    "/cooldown 300 冷静期（60–86400 秒，0 关闭）\n"
-    "规则变更只影响后续入群的成员。"
-)
+PING_MENU = {"ping": "检查机器人响应"}
+PRIVATE_MENU = {"start": "查看入群验证", "help": "查看可用命令"}
+ADMIN_MENU = PRIVATE_MENU | PING_MENU
+OWNER_MENU = ADMIN_MENU | {
+    "status": "查看规则和待验证人数",
+    "enable": "开启验证",
+    "disable": "暂停新验证",
+    "timeout 600": "验证时限（30–86400 秒）",
+    "attempts 3": "尝试次数（1–10）",
+    "cooldown 300": "冷静期（60–86400 秒，0 关闭）",
+}
+STAFF_MENUS = {"creator": OWNER_MENU, "administrator": ADMIN_MENU}
 RULES = {"timeout": (30, 86400), "attempts": (1, 10), "cooldown": (60, 86400)}
 PING = re.compile(r"/ping(?:@(\w+))?|@(\w+)\s+/ping", re.ASCII | re.IGNORECASE)
 JOIN_SKEW = 15  # Look back only when no join notice or previous membership boundary is known.
@@ -52,6 +55,14 @@ def present(member):
 def mention(user):
     name = html.escape(user["first_name"])
     return f'<a href="tg://user?id={user["id"]}">{name}</a>'
+
+
+def command_help(role):
+    menu = STAFF_MENUS.get(role, PRIVATE_MENU)
+    text = "\n".join(f"/{usage} {description}" for usage, description in menu.items())
+    if role == "creator":
+        text += "\n规则变更只影响后续入群的成员。"
+    return text
 
 
 class Gate:
@@ -247,7 +258,7 @@ class Gate:
                         payload = {"message": {
                             "from": {"id": uid, "first_name": msg["from"]["first_name"]},
                             "date": msg["date"], "message_id": msg["message_id"],
-                            "command": text if text.startswith("/") and text.split()[0] != "/start" else None,
+                            "command": text if text.startswith("/") else None,
                             "code": code,
                         }}
                 else:
@@ -410,6 +421,30 @@ class Gate:
         async with limit:
             return await asyncio.to_thread(self.api, method, **params)
 
+    async def set_menu(self, scope, menu):
+        try:
+            if menu is None:
+                await self.call("deleteMyCommands", scope=scope)
+            else:
+                commands = [{"command": usage.split()[0], "description": description}
+                            for usage, description in menu.items()]
+                await self.call("setMyCommands", scope=scope, commands=commands)
+        except TelegramError as error:
+            logging.warning("更新命令菜单 %s 失败，%s", scope, error)
+
+    async def register_menus(self):
+        await self.set_menu({"type": "chat_administrators", "chat_id": self.chat}, PING_MENU)
+        await self.set_menu({"type": "all_private_chats"}, PRIVATE_MENU)
+        try:
+            admins = await self.call("getChatAdministrators", chat_id=self.chat)
+        except TelegramError as error:
+            logging.warning("获取群管理员列表失败，%s", error)
+            return
+        for admin in admins:
+            user = admin["user"]
+            if not user["is_bot"]:
+                await self.set_menu({"type": "chat", "chat_id": user["id"]}, STAFF_MENUS[admin["status"]])
+
     def pending(self, uid):
         return self.db.execute("SELECT * FROM pending WHERE uid = ?", (uid,)).fetchone()
 
@@ -462,8 +497,12 @@ class Gate:
 
     async def membership(self, event, seq):
         new = event["new_chat_member"]
+        old = event.get("old_chat_member", {})
         user = new["user"]
         uid = user["id"]
+        menu = STAFF_MENUS.get(new["status"])
+        if menu != STAFF_MENUS.get(old.get("status")) and not user["is_bot"]:
+            await self.set_menu({"type": "chat", "chat_id": uid}, menu)
         row = self.pending(uid)
         if not present(new) or new["status"] in ("administrator", "creator"):
             if row:
@@ -477,7 +516,6 @@ class Gate:
                 with self.db:
                     self.close_join_window(uid, event["date"], seq)
             return
-        old = event["old_chat_member"]
         if present(old):
             if row and new["status"] == "member" and old["status"] == "restricted":
                 await self.finish(row, event["date"], seq)
@@ -593,11 +631,12 @@ class Gate:
     async def private(self, msg, seq):
         user = msg["from"]
         uid = user["id"]
-        if msg["command"]:
-            await self.command(uid, msg["command"])
+        row = self.pending(uid)
+        command = msg["command"]
+        if command and not (row and command.split()[0] == "/start"):
+            await self.command(uid, command)
             return
         code = msg["code"]
-        row = self.pending(uid)
         if not row:
             if code:
                 await self.delete(uid, msg["message_id"])
@@ -677,15 +716,24 @@ class Gate:
 
     async def command(self, uid, text):
         member = await self.call("getChatMember", chat_id=self.chat, user_id=uid)
-        if member["status"] != "creator":
+        role = member["status"]
+        name, *args = text[1:].split(" ")
+        if text in ("/", "/help") or name == "start":
+            if name == "start" and role not in STAFF_MENUS:
+                await self.send(uid, "你目前没有待完成的入群验证。")
+                return
+            await self.send(uid, command_help(role))
+            # A first DM makes the private scope available. Drop any stale override after demotion.
+            await self.set_menu({"type": "chat", "chat_id": uid}, STAFF_MENUS.get(role))
+            return
+        if role != "creator":
             await self.send(uid, "仅群主可以使用管理命令。")
             return
-        name, *args = text[1:].split(" ")
         if name in RULES:
             low, high = RULES[name]
             value = int(args[0]) if len(args) == 1 and re.fullmatch("[0-9]{1,5}", args[0]) else -1
             if not (low <= value <= high or (name == "cooldown" and value == 0)):
-                await self.send(uid, OWNER_HELP)
+                await self.send(uid, command_help(role))
                 return
             with self.db:
                 self.db.execute(f"UPDATE settings SET {name} = ?", (value,))
@@ -693,7 +741,7 @@ class Gate:
             with self.db:
                 self.db.execute("UPDATE settings SET enabled = ?", (name == "enable",))
         elif name != "status" or args:
-            await self.send(uid, OWNER_HELP)
+            await self.send(uid, command_help(role))
             return
         rules = self.db.execute("SELECT * FROM settings").fetchone()
         count = self.db.execute("SELECT count(*) FROM pending").fetchone()[0]

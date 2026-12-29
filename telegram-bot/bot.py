@@ -137,7 +137,7 @@ async def serve(bot):
                 task.add_done_callback(lambda _: changed.set())
             await changed.wait()
 
-    await asyncio.gather(poll(), dispatch(), clean())
+    await asyncio.gather(poll(), dispatch(), clean(), bot.register_menus())
 
 
 def main():
