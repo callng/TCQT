@@ -478,6 +478,49 @@ class GateTest(unittest.TestCase):
         self.assertEqual(self.api.params("banChatMember"),
                          [{"chat_id": GROUP, "user_id": USER, "until_date": NOW + 900}])
 
+    def test_ping_in_group_and_private_checks_current_role_and_replies_in_place(self):
+        self.api.members[50] = {"status": "administrator", "can_restrict_members": False}
+        for text, uid, group in [("/ping", OWNER, True), ("@testbot   /ping", 50, True),
+                                 ("/ping@TestBot", OWNER, True), ("/ping", 50, False)]:
+            msg = self.message(text, uid, group)["message"]
+            self.assertEqual(self.api.params("getChatMember")[-1], {"chat_id": GROUP, "user_id": uid})
+            reply = self.api.params("sendMessage")[-1]
+            self.assertEqual(reply["chat_id"], msg["chat"]["id"])
+            self.assertEqual(reply["reply_parameters"]["message_id"], msg["message_id"])
+            self.assertEqual(reply["text"], "Pong!")
+        self.api.members[50] = {"status": "member"}
+        self.message("@TestBot /ping", 50, group=True)
+        self.message("/ping", 50)
+        self.assertEqual(len(self.api.params("sendMessage")), 4)
+
+    def test_ping_ignores_other_bots_chats_edits_and_non_commands(self):
+        for text in ("@OtherBot /ping", "/ping@TestBot2", "hi /ping", "/ping now", "/pingpong", "@TestBot /disable"):
+            self.message(text, OWNER, group=True)
+        self.message("/ping@OtherBot", OWNER)
+        self.message("@OtherBot /ping", OWNER)
+        msg = self.group_event(901, uid=OWNER, text="/ping")["message"]
+        self.update(edited_message=msg)
+        self.update(message={**msg, "chat": {"id": -123, "type": "supergroup"}})
+        self.update(message={**msg, "from": {"id": 99, "is_bot": True}})
+        self.assertFalse(self.api.calls)
+
+    def test_ping_accepts_anonymous_group_admin_but_not_channel_sender(self):
+        self.gate.receive([self.group_event(910, sender_chat={"id": -123}, text="/ping"),
+                           self.group_event(911, sender_chat={"id": GROUP}, text="@TestBot /ping",
+                                            **{"from": {"id": 99, "is_bot": True}})])
+        self.drain()
+        self.assertFalse(self.api.params("getChatMember"))
+        self.assertEqual([p["reply_parameters"]["message_id"] for p in self.api.params("sendMessage")], [911])
+
+    def test_pending_member_ping_does_not_bypass_message_cleanup_or_trigger_prompt(self):
+        self.membership()
+        self.api.calls.clear()
+        self.message("/ping")
+        msg = self.message("@TestBot /ping", group=True)["message"]
+        self.assertFalse(self.api.params("sendMessage"))
+        self.assertEqual(self.api.params("deleteMessages"), [{"chat_id": GROUP, "message_ids": [msg["message_id"]]}])
+        self.assertEqual(self.gate.pending(USER)["remaining"], 3)
+
     def test_live_owner_only_and_rule_snapshot(self):
         self.api.members[50] = {"status": "administrator", "can_restrict_members": True}
         self.message("/disable", 50)

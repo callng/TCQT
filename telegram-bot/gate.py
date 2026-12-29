@@ -32,6 +32,7 @@ PERMISSIONS = (
     "can_edit_tag", "can_change_info", "can_invite_users", "can_pin_messages", "can_manage_topics",
 )
 OWNER_HELP = (
+    "/ping 检查机器人响应\n"
     "/status 查看规则和待验证人数\n"
     "/enable 开启验证  /disable 暂停新验证\n"
     "/timeout 600 验证时限（30–86400 秒）\n"
@@ -40,6 +41,7 @@ OWNER_HELP = (
     "规则变更只影响后续入群的成员。"
 )
 RULES = {"timeout": (30, 86400), "attempts": (1, 10), "cooldown": (60, 86400)}
+PING = re.compile(r"/ping(?:@(\w+))?|@(\w+)\s+/ping", re.ASCII | re.IGNORECASE)
 JOIN_SKEW = 15  # Look back only when no join notice or previous membership boundary is known.
 
 
@@ -210,27 +212,44 @@ class Gate:
                     payload = {"chat_member": {
                         "date": msg["date"], "new_chat_member": {"status": "left", "user": user},
                     }}
-                elif msg and msg.get("from") and not msg["from"]["is_bot"] and not msg.get("sender_chat"):
-                    uid = msg["from"]["id"]
-                    if msg["chat"]["id"] == self.chat:
+                elif msg and (msg["chat"]["id"] == self.chat or msg["chat"].get("type") == "private"):
+                    group = msg["chat"]["id"] == self.chat
+                    if msg.get("sender_chat"):
+                        # Only anonymous admins speak as this supergroup. Channel senders are unrelated.
+                        if not group or msg["sender_chat"]["id"] != self.chat:
+                            continue
+                        uid = self.chat
+                    elif not msg.get("from") or msg["from"]["is_bot"]:
+                        continue
+                    else:
+                        uid = msg["from"]["id"]
+                    if group and uid != self.chat:
                         if not msg["message_id"]:
                             continue
                         self.db.execute("""
                             INSERT OR IGNORE INTO group_messages(mid, uid, sent, seq) VALUES (?,?,?,?)
                         """, (msg["message_id"], uid, msg["date"], seq))
                         touched.setdefault(uid, first)
-                        continue
-                    if msg["chat"]["type"] != "private" or not msg.get("text") or "message" not in update:
+                    if not msg.get("text") or "message" not in update:
                         continue
                     text = msg["text"].strip()
-                    code = text if re.fullmatch("[0-9]{6}", text) else None
-                    can_close = code is not None
-                    payload = {"message": {
-                        "from": {"id": uid, "first_name": msg["from"]["first_name"]},
-                        "date": msg["date"], "message_id": msg["message_id"],
-                        "command": text if text.startswith("/") and text.split()[0] != "/start" else None,
-                        "code": code,
-                    }}
+                    if ping := PING.fullmatch(text):
+                        target = ping[1] or ping[2]
+                        if target and target.lower() != self.username.lower():
+                            continue
+                        can_close = False
+                        payload = {"ping": {"chat": msg["chat"]["id"], "message_id": msg["message_id"]}}
+                    elif group:
+                        continue
+                    else:
+                        code = text if re.fullmatch("[0-9]{6}", text) else None
+                        can_close = code is not None
+                        payload = {"message": {
+                            "from": {"id": uid, "first_name": msg["from"]["first_name"]},
+                            "date": msg["date"], "message_id": msg["message_id"],
+                            "command": text if text.startswith("/") and text.split()[0] != "/start" else None,
+                            "code": code,
+                        }}
                 else:
                     continue
                 self.db.execute("INSERT INTO inbox VALUES (?,?,?,?)", (seq, uid, json.dumps(payload), can_close))
@@ -338,6 +357,14 @@ class Gate:
         try:
             if query:
                 await self.moderate(uid, query, seq)
+            elif "ping" in data:
+                ping = data["ping"]
+                allowed = uid == self.chat
+                if not allowed:
+                    member = await self.call("getChatMember", chat_id=self.chat, user_id=uid)
+                    allowed = member["status"] in ("creator", "administrator")
+                if allowed:
+                    await self.send(ping["chat"], "Pong!", reply_parameters={"message_id": ping["message_id"]})
             elif "chat_member" in data:
                 await self.membership(data["chat_member"], seq)
             else:
