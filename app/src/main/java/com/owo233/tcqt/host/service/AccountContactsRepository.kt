@@ -26,7 +26,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import mqq.app.MobileQQ
-import java.io.File
 import java.lang.reflect.Proxy
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
@@ -282,7 +281,7 @@ internal class HostAvatarLoader(
         }.getOrNull()
     }
 
-    fun request(contact: AccountContactItem): Bitmap? {
+    suspend fun request(contact: AccountContactItem): Bitmap? {
         val faceType = if (contact.type == ContactTargetType.GROUP) FACE_TYPE_TROOP else FACE_TYPE_FRIEND
         val faceDecoder = decoder
         if (faceDecoder != null && contact.accountId.all(Char::isDigit)) {
@@ -293,21 +292,17 @@ internal class HostAvatarLoader(
             runCatching { faceDecoder.requestDecodeFace(contact.accountId, faceType, true) }
             return null
         }
-        return loadFromKernelPath(contact)
+        val path = runCatching {
+            val avatarService = NTServiceFetcher.kernelService.wrapperSession.avatarService
+            when (contact.type) {
+                ContactTargetType.GROUP -> contact.accountId.toLongOrNull()
+                    ?.let { avatarService.getGroupAvatarPath(it, AvatarSize.SMALL) }
+                ContactTargetType.FRIEND -> avatarService.getAvatarPath(contact.targetKey, AvatarSize.SMALL)
+            }
+        }.getOrNull()
+        if (path.isNullOrEmpty()) return null
+        return withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }
     }
-
-    private fun loadFromKernelPath(contact: AccountContactItem): Bitmap? = runCatching {
-        val avatarService = NTServiceFetcher.kernelService.wrapperSession.avatarService
-        val path = when (contact.type) {
-            ContactTargetType.GROUP -> contact.accountId.toLongOrNull()
-                ?.let { avatarService.getGroupAvatarPath(it, AvatarSize.SMALL) }
-            ContactTargetType.FRIEND -> avatarService.getAvatarPath(contact.targetKey, AvatarSize.SMALL)
-        }.orEmpty()
-        if (path.isEmpty()) return@runCatching null
-        val file = File(path)
-        if (!file.isFile) return@runCatching null
-        BitmapFactory.decodeFile(file.absolutePath)
-    }.getOrNull()
 
     fun close() {
         pendingByDecoderKey.clear()

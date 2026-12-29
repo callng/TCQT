@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -30,9 +31,9 @@ internal class TroopManagementDialog(
             onDismissRequest = ::dismissWithAnimation,
             onDismissFinished = ::dismissImmediately,
             insideMargin = DpSize(0.dp, 0.dp),
-        ) {
+        ) { sheetPadding ->
             Box(
-                Modifier.windowInsetsPadding(
+                Modifier.padding(sheetPadding).windowInsetsPadding(
                     WindowInsets.systemBars
                         .union(WindowInsets.displayCutout)
                         .only(WindowInsetsSides.Bottom)

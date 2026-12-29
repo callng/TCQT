@@ -1,41 +1,63 @@
 package com.owo233.tcqt.ui.settings.model
 
 import androidx.compose.runtime.Immutable
+import com.owo233.tcqt.core.action.ActionUiType
 
-@Immutable
-data class CategoryNode(
-    val name: String,
-    val fullPath: String,
-    val depth: Int,
-    val label: String,
-    val uiOrder: Int,
-    val featureKeys: List<String>,
-    val children: List<CategoryNode>
-)
+/** The catalog is stable for a settings session. Only the checked counts depend on edits. */
+internal class CategoryDirectory(features: List<SettingFeature>) {
+    private class Node(val label: String, val path: String) {
+        val children = mutableListOf<Node>()
+        val direct = mutableListOf<SettingFeature>()
+        val switchKeys = mutableListOf<String>()
+    }
 
-// ───── Feature Models ─────
+    private val root = Node("", "")
+    private val nodes = mutableMapOf("" to root)
+
+    init {
+        for (feature in features) {
+            var parent = root
+            for (segment in feature.categoryPath) {
+                val path = if (parent === root) segment else "${parent.path}/$segment"
+                parent = nodes.getOrPut(path) {
+                    Node(segment, path).also { parent.children.add(it) }
+                }
+                if (feature.uiType == ActionUiType.SWITCH) parent.switchKeys.add(feature.key)
+            }
+            parent.direct.add(feature)
+        }
+
+        // Sort before hoisting so a child keeps its original position and feature count.
+        val order = compareByDescending<Node> { it.switchKeys.size }
+            .thenBy { it.direct.lastOrNull()?.order ?: 1000 }
+            .thenBy { it.label }
+        for (node in nodes.values) {
+            node.children.sortWith(order)
+            node.children.removeAll { child ->
+                val single = child.direct.singleOrNull()
+                if (child.children.isEmpty() && single != null && child.label == single.label) {
+                    node.direct.add(single)
+                    true
+                } else false
+            }
+            node.direct.sortBy { it.order }
+        }
+    }
+
+    fun categoriesAt(path: String, enabled: (String) -> Boolean): List<CategoryUiState> =
+        nodes[path]?.children.orEmpty().map { node ->
+            CategoryUiState(node.label, node.path, node.switchKeys.count(enabled), node.switchKeys.size)
+        }
+
+    fun featuresAt(path: String): List<SettingFeature> = nodes[path]?.direct.orEmpty()
+}
+
 @Immutable
 data class CategoryUiState(
-    /** Path segment name at this level */
-    val name: String,
-    /** Full path from root, e.g. "高级/过检测" */
-    val fullPath: String,
-    /** 0 = root level, 1 = first sub-level, … */
-    val depth: Int,
-    /** Display label (main feature's label, else [name]) */
     val label: String,
-    /** Sorting order */
-    val uiOrder: Int,
-    /** Feature keys directly under this category (leaf) */
-    val featureKeys: List<String>,
-    /** Sub-categories (non-leaf) */
-    val children: List<CategoryUiState>,
-    /** Leaf: has features, no sub-categories */
-    val isLeaf: Boolean,
-    /** Enabled features in this whole subtree */
+    val fullPath: String,
     val enabledCount: Int,
-    /** Total features in this whole subtree */
-    val totalFeatureCount: Int
+    val totalFeatureCount: Int,
 )
 
 /**

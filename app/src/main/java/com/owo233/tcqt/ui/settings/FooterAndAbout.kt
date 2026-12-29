@@ -17,14 +17,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -32,7 +29,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.owo233.tcqt.core.env.TCQTBuild
-import com.owo233.tcqt.core.env.copyToClipboard
 import com.owo233.tcqt.core.verification.GroupCode
 import com.owo233.tcqt.ui.component.ActionButton
 import com.owo233.tcqt.ui.component.AdaptiveContent
@@ -40,10 +36,10 @@ import com.owo233.tcqt.ui.component.PreferenceSegment
 import com.owo233.tcqt.ui.component.TCQTAlertDialog
 import com.owo233.tcqt.ui.component.horizontalSafePadding
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -65,6 +61,7 @@ internal fun LazyListScope.aboutPage(
     onSourceClick: () -> Unit,
     onChooseDestination: (AboutLinkAction) -> Unit,
     onGroupClick: () -> Unit,
+    onShowGroupCode: () -> Unit,
 ) {
     item(key = "about_header") {
         Column(
@@ -128,7 +125,6 @@ internal fun LazyListScope.aboutPage(
     item(key = "about_build_time") {
         var taps by remember { mutableIntStateOf(0) }
         var lastTap by remember { mutableLongStateOf(0L) }
-        var showCode by rememberSaveable { mutableStateOf(false) }
         PreferenceSegment(first = true, last = false) {
             BasicComponent(
                 title = "构建时间",
@@ -140,13 +136,10 @@ internal fun LazyListScope.aboutPage(
                     lastTap = now
                     if (taps == 5) {
                         taps = 0
-                        showCode = true
+                        onShowGroupCode()
                     }
                 },
             )
-        }
-        if (showCode) {
-            GroupCodeDialog(onDismiss = { showCode = false })
         }
     }
     item(key = "about_build_type") {
@@ -179,18 +172,17 @@ internal fun LazyListScope.aboutPage(
 }
 
 @Composable
-internal fun GroupCodeDialog(onDismiss: () -> Unit) {
+internal fun GroupCodeDialog(onDismiss: () -> Unit, onCopy: (String) -> Boolean) {
     val title = "Telegram 入群验证"
     if (TCQTBuild.GROUP_CODE_KEY.isEmpty()) {
         TCQTAlertDialog(
             title = title,
             text = { Text("此版本未配置入群验证码，请使用已配置的发行版。") },
-            onDismissRequest = onDismiss,
+            onDismissRequest = null,
             confirmButton = { ActionButton(onClick = onDismiss) { Text("关闭") } },
         )
         return
     }
-    val context = LocalContext.current
     val field = rememberTextFieldState()
     val challenge = field.text.toString()
     val key = remember { TCQTBuild.GROUP_CODE_KEY.hexToByteArray() }
@@ -199,7 +191,7 @@ internal fun GroupCodeDialog(onDismiss: () -> Unit) {
     }
     TCQTAlertDialog(
         title = title,
-        onDismissRequest = onDismiss,
+        onDismissRequest = null,
         text = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 GlassTextField(
@@ -227,7 +219,10 @@ internal fun GroupCodeDialog(onDismiss: () -> Unit) {
         },
         dismissButton = { ActionButton(onClick = onDismiss) { Text("关闭") } },
         confirmButton = {
-            ActionButton(enabled = code.isNotEmpty(), onClick = { context.copyToClipboard(code) }) {
+            ActionButton(
+                enabled = code.isNotEmpty(),
+                onClick = { if (onCopy(code)) onDismiss() },
+            ) {
                 Text("复制验证码")
             }
         },
@@ -248,7 +243,7 @@ internal fun AboutDestinationDialog(
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionButton(
                     modifier = Modifier.fillMaxWidth(),
-                    primary = false,
+                    role = GlassDialogButtonRole.Normal,
                     onClick = {
                         onDismissRequest()
                         onGitHubClick()
@@ -256,7 +251,7 @@ internal fun AboutDestinationDialog(
                 ) { Text("GitHub") }
                 ActionButton(
                     modifier = Modifier.fillMaxWidth(),
-                    primary = false,
+                    role = GlassDialogButtonRole.Normal,
                     onClick = {
                         onDismissRequest()
                         onTelegramClick()
@@ -279,9 +274,9 @@ internal fun SaveChangesBar(pendingCount: Int, backdrop: Backdrop? = null, onCli
             shape = GlassShape(24.dp),
             outSidePadding = PaddingValues(0.dp),
         ) {
-            Button(
+            GlassDialogButton(
                 modifier = Modifier.fillMaxWidth().padding(6.dp),
-                colors = ButtonDefaults.buttonColorsPrimary(),
+                role = GlassDialogButtonRole.Primary,
                 minHeight = 52.dp,
                 cornerRadius = 16.dp,
                 onClick = {

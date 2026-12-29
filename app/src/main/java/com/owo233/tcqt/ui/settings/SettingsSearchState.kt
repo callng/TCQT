@@ -1,5 +1,8 @@
 package com.owo233.tcqt.ui.settings
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -11,10 +14,17 @@ internal class SettingsSearchState(
     private val writeHistory: (String) -> Unit,
     private val failure: (Throwable) -> Unit,
 ) {
-    var query by mutableStateOf("")
+    // The fade-out can still display its session after the active search has closed.
+    class Session(val owner: SettingsRoute) {
+        val input = TextFieldState()
+        val query by derivedStateOf { input.text.toString() }
+        var initialFocusPending = true
+    }
+
+    var session by mutableStateOf<Session?>(null)
         private set
-    var active by mutableStateOf(false)
-        private set
+    val query get() = session?.query.orEmpty()
+    val active get() = session != null
     val history = mutableStateListOf<String>()
     private val editedQueries = linkedSetOf<String>()
 
@@ -26,10 +36,10 @@ internal class SettingsSearchState(
             history.addAll(values.filter(String::isNotBlank).distinct().take(MAX_HISTORY_SIZE))
         }.onFailure(failure)
     }
-    fun enter() { active = true }
-    fun exit() { active = false; query = "" }
-    fun update(value: String) { query = value }
-    fun rememberEdit() { if (active && query.isNotBlank()) editedQueries += query.trim() }
+    fun enter(route: SettingsRoute) { session = Session(route) }
+    fun exit() { session = null }
+    fun update(value: String) { session?.input?.setTextAndPlaceCursorAtEnd(value) }
+    fun rememberEdit() { if (query.isNotBlank()) editedQueries += query.trim() }
     fun add(value: String) {
         val word = value.trim()
         if (word.isEmpty()) return

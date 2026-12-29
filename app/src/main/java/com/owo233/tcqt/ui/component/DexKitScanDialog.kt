@@ -35,9 +35,9 @@ import com.owo233.tcqt.core.log.Log
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.Duration.Companion.milliseconds
 import top.yukonga.miuix.kmp.glass.GlassDialogButton as Button
@@ -168,7 +168,7 @@ private class DexKitScanDialog(
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        role = GlassDialogButtonRole.Primary,
                     ) {
                         Text(if (state.restartRequired) "重启${HookEnv.appName}" else "关闭")
                     }

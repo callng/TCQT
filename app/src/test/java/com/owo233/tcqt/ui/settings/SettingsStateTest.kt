@@ -1,6 +1,11 @@
 package com.owo233.tcqt.ui.settings
 
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.ui.text.TextRange
+import com.owo233.tcqt.core.action.ActionUiType
 import com.owo233.tcqt.core.config.ConfigBackupManager.Result
+import com.owo233.tcqt.ui.settings.model.CategoryDirectory
+import com.owo233.tcqt.ui.settings.model.SettingFeature
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -12,6 +17,64 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SettingsStateTest {
+    @Test fun `category counts only main switches and keeps navigation entries visible`() {
+        val toggle = SettingFeature(
+            "reply", "直接回复", "", 0, "通知", listOf("通知"), null, 0, ActionUiType.SWITCH,
+            emptyList(), emptyList(), emptyList(),
+        )
+        val entry = toggle.copy(key = "channels", label = "通知渠道管理", order = 1, uiType = ActionUiType.ENTRY)
+        val directory = CategoryDirectory(listOf(toggle, entry))
+
+        val category = directory.categoriesAt("") { true }.single()
+        assertEquals(1, category.totalFeatureCount)
+        assertEquals(1, category.enabledCount)
+        assertEquals(0, directory.categoriesAt("") { it == entry.key }.single().enabledCount)
+        assertEquals(listOf(toggle, entry), directory.featuresAt("通知"))
+    }
+
+    @Test fun `directory indexes repeated names and hoists only a single matching leaf`() {
+        fun entry(key: String, path: String, order: Int, label: String = key) = SettingFeature(
+            key, label, "", order, path, path.split('/'), null, 0, ActionUiType.SWITCH,
+            emptyList(), emptyList(), emptyList(),
+        )
+        val directory = CategoryDirectory(listOf(
+            entry("other", "外观", 0),
+            entry("quick", "聊天/快捷", 1, "快捷"),
+            entry("normal", "聊天", 2),
+            entry("nested", "聊天/聊天", 3),
+            entry("another", "聊天/聊天", 4, "聊天"),
+            entry("root", "根功能", 5, "根功能"),
+        ))
+        val enabled = mutableSetOf("quick", "nested")
+        val root = directory.categoriesAt("", enabled::contains)
+        assertEquals(listOf("聊天", "外观"), root.map { it.label })
+        assertEquals(4, root.first().totalFeatureCount)
+        assertEquals(2, root.first().enabledCount)
+        enabled.add("normal")
+        assertEquals(3, directory.categoriesAt("", enabled::contains).first().enabledCount)
+        assertEquals("聊天/聊天", directory.categoriesAt("聊天", enabled::contains).single().fullPath)
+        assertEquals(listOf("root"), directory.featuresAt("").map { it.key })
+        assertEquals(listOf("quick", "normal"), directory.featuresAt("聊天").map { it.key })
+        assertEquals(listOf("nested", "another"), directory.featuresAt("聊天/聊天").map { it.key })
+    }
+
+    @Test fun `history replaces the input while middle edits keep the selection`() {
+        val search = SettingsSearchState({ "" }, {}, { throw it })
+        search.enter(SettingsRoute())
+        val field = checkNotNull(search.session).input
+        search.update("消息")
+        assertEquals(TextRange(2), field.selection)
+        field.edit {
+            replace(1, 1, "新")
+            selection = TextRange(2)
+        }
+        assertEquals("消新息", search.query)
+        assertEquals(TextRange(2), field.selection)
+        field.clearText()
+        assertEquals("", search.query)
+        assertEquals(TextRange.Zero, field.selection)
+    }
+
     @Test fun `transfer runs off caller thread and applies a restore once on the caller thread`() = runBlocking {
         val caller = Thread.currentThread()
         val restored = Result.Restored(1, mapOf("enabled" to true))
@@ -84,7 +147,7 @@ class SettingsStateTest {
         var encoded = "[]"
         val state = SettingsSearchState({ encoded }, { encoded = it }, { throw it })
         state.load()
-        state.enter()
+        state.enter(SettingsRoute())
         state.update(" draft ")
         state.rememberEdit()
         assertTrue(state.history.isEmpty())
@@ -97,6 +160,21 @@ class SettingsStateTest {
         state.exit()
         assertEquals("", state.query)
         assertFalse(state.active)
+    }
+    @Test fun `search leaves the directory in place and retains the outgoing results only for the fade`() {
+        val directory = SettingsRoute(key = "chat")
+        val search = SettingsSearchState({ "[]" }, {}, { throw it })
+        search.enter(directory)
+        search.update("复读")
+        val outgoing = checkNotNull(search.session)
+        outgoing.initialFocusPending = false
+        assertEquals(directory, outgoing.owner)
+        search.exit()
+        assertEquals("", search.query)
+        assertEquals("复读", outgoing.query)
+        search.enter(directory)
+        assertEquals("", search.query)
+        assertTrue(checkNotNull(search.session).initialFocusPending)
     }
     @Test fun `search ranks exact then title then description with Unicode matching`() {
         val entries = listOf(

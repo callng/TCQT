@@ -12,6 +12,7 @@ import com.owo233.tcqt.ui.component.CompatibleComposeDialog
 import com.owo233.tcqt.ui.component.DialogForm
 import com.owo233.tcqt.ui.component.HostDialog
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal class ChatGroupDeleteDialog(
@@ -29,14 +30,14 @@ internal class ChatGroupDeleteDialog(
         HostDialog(isVisible, ::dismissWithAnimation, ::dismissImmediately) {
             DialogForm(title = "删除文件夹“${group.name}”？", actions = {
                 ActionButton(onClick = ::dismissWithAnimation, modifier = Modifier.weight(1f)) { Text("取消") }
-                ActionButton(onClick = {
+                ActionButton(role = GlassDialogButtonRole.Destructive, onClick = {
                     try {
                         session.save(session.groups.filterNot { it.id == groupId }, account, revision)
                         dismissWithAnimation()
                     } catch (failure: Exception) {
                         error = failure.message ?: "删除失败，请重试"
                     }
-                }, modifier = Modifier.weight(1f)) { Text("删除", color = MiuixTheme.colorScheme.error) }
+                }, modifier = Modifier.weight(1f)) { Text("删除") }
             }) {
                 Text("会话仍保留在“全部”中。")
                 error?.let { Text(it, color = MiuixTheme.colorScheme.error) }

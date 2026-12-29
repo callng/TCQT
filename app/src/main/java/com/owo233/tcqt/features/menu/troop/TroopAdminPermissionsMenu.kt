@@ -28,13 +28,14 @@ import com.owo233.tcqt.host.service.api.TroopAdminPermissionService
 import com.owo233.tcqt.ui.component.ActionButton
 import com.owo233.tcqt.ui.component.DialogForm
 import com.owo233.tcqt.ui.component.SecondaryButton
-import com.owo233.tcqt.ui.component.TCQTPanel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -147,13 +148,18 @@ internal fun TroopAdminPermissionsMenu(
         }
         if (snapshot == null) error?.let { Text(it, color = MiuixTheme.colorScheme.error) }
         snapshot?.let { current ->
-            TCQTPanel {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    AdminPermission.entries.take(3).forEach { permission ->
-                        PermissionSwitch(permission.title, current.enabled.getValue(permission), canEdit) {
+            GlassCard(Modifier.fillMaxWidth()) {
+                AdminPermission.entries.take(3).forEach { permission ->
+                    SwitchPreference(
+                        title = permission.title,
+                        checked = current.enabled.getValue(permission),
+                        enabled = canEdit,
+                        onCheckedChange = {
                             change(permission, it, if (permission == AdminPermission.KICK) selectedLimit else current.maxKickPerDay)
-                        }
-                    }
+                        },
+                    )
+                }
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     val canKick = current.enabled.getValue(AdminPermission.KICK)
                     SecondaryButton(
                         onClick = { limitExpanded = !limitExpanded },
@@ -193,7 +199,7 @@ internal fun TroopAdminPermissionsMenu(
                         ActionButton(
                             onClick = { change(AdminPermission.KICK, true, selectedLimit) },
                             enabled = canEdit && canKick && selectedLimit != current.maxKickPerDay,
-                            primary = true,
+                            role = GlassDialogButtonRole.Primary,
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("保存人数") }
                     }
@@ -202,46 +208,23 @@ internal fun TroopAdminPermissionsMenu(
             SecondaryButton(onClick = { more = !more }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (more) "收起更多权限" else "更多权限")
             }
-            if (more) TCQTPanel {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(
-                        "这些权限是否可修改由服务器决定",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceSecondary
+            if (more) GlassCard(Modifier.fillMaxWidth()) {
+                Text(
+                    "这些权限是否可修改由服务器决定",
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                )
+                AdminPermission.entries.drop(3).forEach { permission ->
+                    SwitchPreference(
+                        title = permission.title,
+                        summary = permission.description,
+                        checked = current.enabled.getValue(permission),
+                        enabled = canEdit,
+                        onCheckedChange = { change(permission, it, current.maxKickPerDay) },
                     )
-                    AdminPermission.entries.drop(3).forEach { permission ->
-                        PermissionSwitch(
-                            permission.title, current.enabled.getValue(permission), canEdit,
-                            description = permission.description
-                        ) {
-                            change(permission, it, current.maxKickPerDay)
-                        }
-                    }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PermissionSwitch(
-    title: String,
-    checked: Boolean,
-    enabled: Boolean,
-    description: String? = null,
-    onChange: (Boolean) -> Unit
-) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title)
-            description?.let {
-                Text(
-                    it,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceSecondary
-                )
-            }
-        }
-        Switch(checked = checked, enabled = enabled, onCheckedChange = onChange)
     }
 }

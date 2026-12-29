@@ -24,27 +24,15 @@ data class SettingFeature(
     val desc: String
         get() = FeatureCatalog.getSettingDesc(key, staticDesc)
 
-    val expandable: Boolean
-        get() = desc.isNotBlank() || textAreas.isNotEmpty() || optionGroups.isNotEmpty() || sliders.isNotEmpty()
-
-    val labelLower: String
-        get() = label.lowercase()
-
-    val descLower: String
-        get() = desc.lowercase()
+    val fieldCount: Int
+        get() = optionGroups.size + sliders.size + textAreas.size
 }
 
 @Immutable
 data class FeatureItemUiState(
-    val key: String,
     val feature: SettingFeature,
     val enabled: Boolean,
     val hasPending: Boolean,
-    val optionGroups: List<FeatureOptionGroup>,
-    val optionValues: Map<String, Int>,
-    val sliders: List<FeatureSliderUiState>,
-    val textAreas: List<TextAreaUiState>,
-    val uiType: ActionUiType,
     val error: FeatureErrorUiState?,
     val initReady: Boolean
 )
@@ -138,20 +126,3 @@ data class FeatureSliderField(
     val suffix: String = "",
     val defaultValue: Int = 0
 )
-
-@Immutable
-data class FeatureSliderUiState(
-    val key: String,
-    val label: String,
-    val min: Int,
-    val max: Int,
-    val step: Int,
-    val suffix: String,
-    val value: Int
-)
-
-// ───── Category Navigation Models ─────
-
-/**
- * Category card at the current navigation level: leaf → features, intermediate → sub-categories.
- */

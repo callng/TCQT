@@ -5,10 +5,18 @@ package com.owo233.tcqt.ui.settings
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -19,7 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationManagerCompat
@@ -30,6 +38,10 @@ import com.owo233.tcqt.ui.component.PreferenceSegment
 import com.owo233.tcqt.ui.component.TCQTAlertDialog
 import com.owo233.tcqt.ui.component.UiScene
 import com.owo233.tcqt.ui.component.horizontalSafePadding
+import com.owo233.tcqt.ui.component.listPadding
+import com.owo233.tcqt.ui.component.pageScroll
+import com.owo233.tcqt.ui.component.recordBackdrop
+import com.owo233.tcqt.ui.component.rememberUiBackdrop
 import com.owo233.tcqt.ui.theme.SettingTheme
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -41,15 +53,13 @@ import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import com.owo233.tcqt.ui.component.SymbolIcon as Icon
 
 class NotificationChannelManagerActivity : BaseComposeActivity() {
@@ -85,13 +95,15 @@ private fun NotificationChannelManagerScreen(onBack: () -> Unit) {
     val channels = remember(refreshToken) { manager.notificationChannelsCompat }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
-    val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+    val backdrop = rememberUiBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
 
     pendingDelete?.let { target ->
         TCQTAlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = target.title,
+            confirmRole = GlassDialogButtonRole.Destructive,
             text = { Text(target.message) },
             confirmButton = {
                 ActionButton(
@@ -113,79 +125,94 @@ private fun NotificationChannelManagerScreen(onBack: () -> Unit) {
         )
     }
 
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                backdrop = backdrop,
-                progressiveBlur = true,
-                buttonSize = 48.dp,
-                title = "通知渠道管理",
-                scrollBehavior = scrollBehavior,
-                navigationIcon = {
-                    GlassIconButton(onClick = onBack) {
-                        Icon(MiuixIcons.Symbol.Back, contentDescription = "返回")
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val safe = WindowInsets.safeDrawing.asPaddingValues()
+        val direction = LocalLayoutDirection.current
+        val usable = maxWidth - safe.calculateLeftPadding(direction) - safe.calculateRightPadding(direction)
+        val wide = useSettingsRail(maxWidth, maxHeight, usable)
+        Scaffold(
+            topBar = {
+                GlassTopAppBar(
+                    backdrop = backdrop,
+                    progressiveBlur = backdrop != null,
+                    buttonSize = 48.dp,
+                    title = "通知渠道管理",
+                    expandable = !wide,
+                    isContentScrolled = listState.canScrollBackward,
+                    scrollBehavior = scrollBehavior,
+                    navigationIcon = {
+                        GlassIconButton(onClick = onBack) {
+                            Icon(MiuixIcons.Symbol.ChevronBackward, contentDescription = "返回", modifier = Modifier.size(28.dp))
+                        }
+                    },
+                )
+            },
+            snackbarHost = { SnackbarHost(state = snackbar) },
+        ) { insets ->
+            AdaptiveContent { sidePadding ->
+                val headingPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                LazyColumn(
+                    state = listState,
+                    modifier =
+                        Modifier.fillMaxSize().recordBackdrop(backdrop)
+                            .horizontalSafePadding()
+                            .pageScroll(scrollBehavior)
+                            .consumeWindowInsets(insets),
+                    overscrollEffect = null,
+                    contentPadding = insets.listPadding(sidePadding, 12.dp),
+                ) {
+                    if (groups.isEmpty() && channels.isEmpty()) {
+                        item { EmptyStateCard(MiuixIcons.Symbol.Delete, "暂无通知渠道") }
                     }
-                },
-            )
-        },
-        snackbarHost = { SnackbarHost(state = snackbar) },
-    ) { insets ->
-        AdaptiveContent { sidePadding ->
-            LazyColumn(
-                modifier =
-                    Modifier.fillMaxSize().layerBackdrop(backdrop)
-                        .horizontalSafePadding()
-                        .nestedScroll(scrollBehavior.nestedScrollConnection)
-                        .overScrollVertical(),
-                contentPadding =
-                    PaddingValues(
-                        start = sidePadding,
-                        end = sidePadding,
-                        top = insets.calculateTopPadding() + 12.dp,
-                        bottom = insets.calculateBottomPadding() + 24.dp,
-                    ),
-            ) {
-                if (groups.isEmpty() && channels.isEmpty()) {
-                    item { EmptyStateCard(MiuixIcons.Symbol.Delete, "暂无通知渠道") }
-                }
-                groups.forEach { group ->
-                    item(key = "group_${group.id}") {
-                        SmallTitle(text = group.name.toString())
-                        PreferenceSegment(first = true, last = group.channels.isEmpty()) {
-                            BasicComponent(
-                                title = "渠道组：${group.name}",
-                                summary = group.description,
-                                endActions = {
-                                    DeleteChannelButton {
-                                        pendingDelete =
-                                            DeleteTarget.Group(group.id, group.name.toString())
-                                    }
-                                },
-                            )
+                    if (groups.isNotEmpty()) item(key = "groups") {
+                        SmallTitle(text = "渠道组", insideMargin = headingPadding)
+                    }
+                    groups.forEachIndexed { groupIndex, group ->
+                        item(key = "group_${group.id}") {
+                            PreferenceSegment(
+                                first = true,
+                                last = group.channels.isEmpty(),
+                                modifier = if (groupIndex == 0) Modifier else Modifier.padding(top = 12.dp),
+                            ) {
+                                BasicComponent(
+                                    title = group.name.toString(),
+                                    summary = group.description,
+                                    endActions = {
+                                        DeleteChannelButton {
+                                            pendingDelete =
+                                                DeleteTarget.Group(group.id, group.name.toString())
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        itemsIndexed(
+                            group.channels,
+                            key = { _, channel -> "channel_${channel.id}" },
+                            contentType = { _, _ -> "channel" },
+                        ) { index, channel ->
+                            PreferenceSegment(first = false, last = index == group.channels.lastIndex) {
+                                ChannelRow(channel) {
+                                    pendingDelete =
+                                        DeleteTarget.Channel(channel.id, channel.name.toString())
+                                }
+                            }
                         }
                     }
-                    itemsIndexed(group.channels, key = { _, channel -> "channel_${channel.id}" }) {
-                        index,
-                        channel ->
-                        PreferenceSegment(first = false, last = index == group.channels.lastIndex) {
+                    val groupedIds =
+                        groups.flatMap { it.channels.map { channel -> channel.id } }.toSet()
+                    val ungrouped = channels.filterNot { it.id in groupedIds }
+                    if (ungrouped.isNotEmpty()) item(key = "ungrouped") { SmallTitle(text = "其他渠道", insideMargin = headingPadding) }
+                    itemsIndexed(
+                        ungrouped,
+                        key = { _, channel -> "channel_${channel.id}" },
+                        contentType = { _, _ -> "channel" },
+                    ) { index, channel ->
+                        PreferenceSegment(first = index == 0, last = index == ungrouped.lastIndex) {
                             ChannelRow(channel) {
                                 pendingDelete =
                                     DeleteTarget.Channel(channel.id, channel.name.toString())
                             }
-                        }
-                    }
-                }
-                val groupedIds =
-                    groups.flatMap { it.channels.map { channel -> channel.id } }.toSet()
-                val ungrouped = channels.filterNot { it.id in groupedIds }
-                if (ungrouped.isNotEmpty()) item(key = "ungrouped") { SmallTitle(text = "其他渠道") }
-                itemsIndexed(ungrouped, key = { _, channel -> "channel_${channel.id}" }) {
-                    index,
-                    channel ->
-                    PreferenceSegment(first = index == 0, last = index == ungrouped.lastIndex) {
-                        ChannelRow(channel) {
-                            pendingDelete =
-                                DeleteTarget.Channel(channel.id, channel.name.toString())
                         }
                     }
                 }

@@ -79,6 +79,21 @@ class SettingsStoreTest {
         }
     }
 
+    @Test fun olderThemesKeepTheirColorsAndDefaultToIndependentGlassAndCornerEffects() {
+        val schema = hashMapOf<String, TCQTSetting.Setting<out Any>>()
+        ThemeSettings.registerSettings(schema)
+        val old = mapOf("tcqt_ui.theme_mode" to "dark", "tcqt_ui.monet_enabled" to true)
+        val restored = TCQTSetting.snapshot(schema, old)
+        assertEquals("dark", restored[ThemeSettings.KEY_THEME_MODE])
+        assertEquals(true, restored[ThemeSettings.KEY_MONET_ENABLED])
+        assertEquals(true, restored[ThemeSettings.KEY_BLUR_ENABLED])
+        assertEquals(true, restored[ThemeSettings.KEY_SMOOTH_CORNERS])
+
+        val noBlur = TCQTSetting.snapshot(schema, old + (ThemeSettings.KEY_BLUR_ENABLED to false))
+        assertEquals(false, noBlur[ThemeSettings.KEY_BLUR_ENABLED])
+        assertEquals(true, noBlur[ThemeSettings.KEY_SMOOTH_CORNERS])
+    }
+
     @Test fun separateOwnersSeeChangesAndPreserveUnrelatedKeys() = withStore { dir, backend, first ->
         val second = SettingsStore(dir, "TCQT", backend::open)
         assertEquals(null, second["first"])

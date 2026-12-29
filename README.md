@@ -90,7 +90,7 @@ KernelSU 也可能因安全模式或模块目录替换失败等原因回退为�
 **原生 Hook** 开关（Zygisk 模式下的 PLT/GOT hook)
 
 WebUI 使用轻量 **HTML/CSS/JS**，采用白底细边框卡片和柔和绿色控件，支持跟随系统浅色/深色；
-离线资源总量限制为 **64 KiB**，不捆绑 Compose/Skiko、WASM 或字体。Android 设置页仍使用 Miuix 0.9.4。
+离线资源总量限制为 **64 KiB**，不捆绑 Compose/Skiko、WASM 或字体。Android 设置页使用 Miuix，版本见[依赖目录](gradle/libs.versions.toml)。
 「日志与诊断」默认记录启动、加载和异常；ART Hook 明细由「详细调试日志」控制，
 与关键事件分开保存，开启/关闭后需重新启动宿主应用。
 点击「导出并分享日志」会收集各 Android 用户的 QQ/TIM 日志和设备环境，

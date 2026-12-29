@@ -18,14 +18,18 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonDefaults
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 
-private val LocalPrimaryAction = staticCompositionLocalOf { false }
+private val LocalActionRole = staticCompositionLocalOf { GlassDialogButtonRole.Normal }
 
 /** Slot variant of Miuix Button for actions containing icons or annotated text. */
 @Composable
@@ -33,15 +37,15 @@ fun ActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    contentPadding: PaddingValues = ButtonDefaults.InsideMargin,
-    primary: Boolean = LocalPrimaryAction.current,
+    contentPadding: PaddingValues = GlassDialogButtonDefaults.InsideMargin,
+    role: GlassDialogButtonRole = LocalActionRole.current,
     content: @Composable RowScope.() -> Unit,
 ) {
     GlassDialogButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        role = if (primary) GlassDialogButtonRole.Primary else GlassDialogButtonRole.Normal,
+        role = role,
         insideMargin = contentPadding,
         content = content,
     )
@@ -55,34 +59,42 @@ fun SecondaryButton(
     content: @Composable RowScope.() -> Unit,
 ) = GlassDialogButton(onClick = onClick, modifier = modifier, enabled = enabled, content = content)
 
-/** A bounded body with fixed actions, including on small windows and with the IME open. */
+/** A null dismissal callback keeps the dialog open until a button closes it. */
 @Composable
 fun TCQTAlertDialog(
-    onDismissRequest: () -> Unit,
+    onDismissRequest: (() -> Unit)?,
     confirmButton: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     dismissButton: (@Composable () -> Unit)? = null,
     title: String? = null,
+    confirmRole: GlassDialogButtonRole = GlassDialogButtonRole.Primary,
     text: (@Composable () -> Unit)? = null,
 ) {
     GlassDialog(
         show = true,
         backdrop = LocalUiBackdrop.current,
         modifier = modifier,
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = onDismissRequest ?: {},
         maxWidth = UiMetrics.DialogMaxWidth,
     ) {
+        if (onDismissRequest == null) {
+            // Consume back before GlassDialog starts its predictive dismissal animation.
+            NavigationBackHandler(
+                state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
+                onBackCompleted = {},
+            )
+        }
         Column(
             Modifier.fillMaxWidth().heightIn(max = 560.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // Scroll the title with the body when fonts or the keyboard leave little room.
             Column(
-                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                Modifier.weight(1f, fill = false).overScrollVertical().verticalScroll(rememberScrollState(), overscrollEffect = null),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 title?.let {
-                    top.yukonga.miuix.kmp.basic.Text(it, style = MiuixTheme.textStyles.title4)
+                    Text(it, style = MiuixTheme.textStyles.title4)
                 }
                 text?.invoke()
             }
@@ -91,7 +103,7 @@ fun TCQTAlertDialog(
                     Box(Modifier.weight(1f), propagateMinConstraints = true) { action() }
                 }
                 Box(Modifier.weight(1f), propagateMinConstraints = true) {
-                    CompositionLocalProvider(LocalPrimaryAction provides true) { confirmButton() }
+                    CompositionLocalProvider(LocalActionRole provides confirmRole) { confirmButton() }
                 }
             }
         }
@@ -129,7 +141,7 @@ fun DialogForm(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(
-            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            Modifier.weight(1f, fill = false).overScrollVertical().verticalScroll(rememberScrollState(), overscrollEffect = null),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(title, style = MiuixTheme.textStyles.title4)

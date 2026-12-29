@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -37,15 +38,18 @@ import androidx.compose.ui.unit.dp
 import com.owo233.tcqt.core.env.HookEnv
 import com.owo233.tcqt.core.env.Toasts
 import com.owo233.tcqt.core.env.copyToClipboard
-import com.owo233.tcqt.ui.component.ActionButton
-import com.owo233.tcqt.ui.component.LocalUiBackdrop
+import com.owo233.tcqt.ui.component.InlineSegmentedTabs
 import com.owo233.tcqt.ui.component.SecondaryButton
-import com.owo233.tcqt.ui.component.TCQTPanel
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.owo233.tcqt.ui.component.SymbolIcon
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassTabRow
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.glass.GlassDialogButton as Button
@@ -82,7 +86,6 @@ internal fun MainMenuView(
 
     val customPrimary = MiuixTheme.colorScheme.primary
     val customError = MiuixTheme.colorScheme.error
-    val customGreen = MiuixTheme.colorScheme.primary
     val permissions = roles?.permissions(HookEnv.isQQ())
 
     Column(
@@ -90,25 +93,25 @@ internal fun MainMenuView(
     ) {
         Text(
             text = "群管菜单",
-            style = MiuixTheme.textStyles.title3,
+            style = MiuixTheme.textStyles.title4,
             fontWeight = FontWeight.Bold,
             color = MiuixTheme.colorScheme.onSurface,
         )
         Spacer(modifier = Modifier.height(16.dp))
 
-        InfoRow(label = "Uin", value = memberUin) {
-            context.copyToClipboard(memberUin, false)
-            Toasts.success("已复制Uin")
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        InfoRow(label = "Uid", value = memberUid) {
-            context.copyToClipboard(memberUid, false)
-            Toasts.success("已复制Uid")
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        InfoRow(label = "Name", value = memberNick) {
-            context.copyToClipboard(memberNick, false)
-            Toasts.success("已复制Name")
+        GlassCard(Modifier.fillMaxWidth()) {
+            InfoRow(label = "Uin", value = memberUin) {
+                context.copyToClipboard(memberUin, false)
+                Toasts.success("已复制Uin")
+            }
+            InfoRow(label = "Uid", value = memberUid) {
+                context.copyToClipboard(memberUid, false)
+                Toasts.success("已复制Uid")
+            }
+            InfoRow(label = "Name", value = memberNick) {
+                context.copyToClipboard(memberNick, false)
+                Toasts.success("已复制Name")
+            }
         }
         Spacer(modifier = Modifier.height(20.dp))
 
@@ -146,7 +149,6 @@ internal fun MainMenuView(
                         permissions,
                         customPrimary,
                         customError,
-                        customGreen,
                     ) {
                         buildList {
                             add(ManagementButtonData("打开资料页", customPrimary, onEnterProfile))
@@ -156,10 +158,10 @@ internal fun MainMenuView(
                             }
 
                             if (permissions.canSetAdmin) {
-                                add(ManagementButtonData("设置管理员", customGreen, onSetAdmin))
+                                add(ManagementButtonData("设置管理员", customPrimary, onSetAdmin))
                             }
                             if (permissions.canCancelAdmin) {
-                                add(ManagementButtonData("取消管理员", customGreen, onCancelAdmin))
+                                add(ManagementButtonData("取消管理员", customPrimary, onCancelAdmin))
                             }
                             if (permissions.canEditAdminPermissions) {
                                 add(ManagementButtonData("管理员权限", customPrimary, onEditAdminPermissions))
@@ -185,7 +187,7 @@ internal fun MainMenuView(
 
                             if (permissions.canMuteAll) {
                                 add(ManagementButtonData("全员禁言", customError, onMuteAll))
-                                add(ManagementButtonData("全员解禁", customGreen, onUnmuteAll))
+                                add(ManagementButtonData("全员解禁", customPrimary, onUnmuteAll))
                             }
                         }
                     }
@@ -303,43 +305,19 @@ internal fun MuteDurationMenuView(
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ActionButton(
-                onClick = {
-                    keyboardController?.hide()
-                    onBack()
-                },
-                contentPadding = PaddingValues(horizontal = 8.dp),
-            ) {
-                Text(
-                    "返回",
-                    style = MiuixTheme.textStyles.title4,
-                    color = MiuixTheme.colorScheme.primary,
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "设置禁言时长",
-                style = MiuixTheme.textStyles.title3,
-                fontWeight = FontWeight.Bold,
-                color = MiuixTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
+        ManagementHeader("设置禁言时长") {
+            keyboardController?.hide()
+            onBack()
         }
         Spacer(modifier = Modifier.height(16.dp))
 
-        GlassTabRow(
-            backdrop = LocalUiBackdrop.current,
+        InlineSegmentedTabs(
             tabs = listOf("快捷选择", "秒数输入"),
             selectedIndex = if (mode == MuteInputMode.Wheels) 0 else 1,
             onSelect = {
                 keyboardController?.hide()
                 mode = if (it == 0) MuteInputMode.Wheels else MuteInputMode.Seconds
             },
-            modifier = Modifier.fillMaxWidth(),
         )
         Spacer(modifier = Modifier.height(20.dp))
 
@@ -454,7 +432,7 @@ internal fun MuteDurationMenuView(
                     MuteInputMode.Wheels -> wheelSeconds in MUTE_MIN_SECONDS..MUTE_MAX_SECONDS
                     MuteInputMode.Seconds -> secondsValid
                 },
-            cornerRadius = 14.dp,
+            role = GlassDialogButtonRole.Primary,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("确定", style = MiuixTheme.textStyles.button, fontWeight = FontWeight.Bold)
@@ -529,31 +507,9 @@ internal fun InputMenuView(
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ActionButton(
-                onClick = {
-                    keyboardController?.hide()
-                    onBack()
-                },
-                contentPadding = PaddingValues(horizontal = 8.dp),
-            ) {
-                Text(
-                    "返回",
-                    style = MiuixTheme.textStyles.title4,
-                    color = MiuixTheme.colorScheme.primary,
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = title,
-                style = MiuixTheme.textStyles.title3,
-                fontWeight = FontWeight.Bold,
-                color = MiuixTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
+        ManagementHeader(title) {
+            keyboardController?.hide()
+            onBack()
         }
         Spacer(modifier = Modifier.height(20.dp))
 
@@ -581,7 +537,7 @@ internal fun InputMenuView(
                 keyboardController?.hide()
                 onConfirm(text)
             },
-            cornerRadius = 14.dp,
+            role = GlassDialogButtonRole.Primary,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("确定", style = MiuixTheme.textStyles.button, fontWeight = FontWeight.Bold)
@@ -602,7 +558,7 @@ internal fun ConfirmMenuView(
     ) {
         Text(
             text = title,
-            style = MiuixTheme.textStyles.title3,
+            style = MiuixTheme.textStyles.title4,
             fontWeight = FontWeight.Bold,
             color = MiuixTheme.colorScheme.onSurface,
         )
@@ -626,15 +582,13 @@ internal fun ConfirmMenuView(
             }
             Button(
                 onClick = onConfirm,
-                cornerRadius = 14.dp,
-                colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.error),
+                role = GlassDialogButtonRole.Destructive,
                 modifier = Modifier.weight(1f),
             ) {
                 Text(
                     "确定",
                     style = MiuixTheme.textStyles.button,
                     fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onPrimary,
                 )
             }
         }
@@ -642,35 +596,31 @@ internal fun ConfirmMenuView(
 }
 
 @Composable
-private fun InfoRow(label: String, value: String, onClick: () -> Unit) {
-    TCQTPanel(
-        onClick = onClick,
-        cornerRadius = 10.dp,
-        color = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        modifier = Modifier.fillMaxWidth(),
+private fun ManagementHeader(title: String, onBack: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "$label: ",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceSecondary,
-            )
-            Text(
-                text = value,
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = FontWeight.Bold,
-                color = MiuixTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = "📋",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceSecondary,
-            )
+        GlassIconButton(onClick = onBack, size = 48.dp, surfaceAlpha = 0f, shadow = null) {
+            SymbolIcon(MiuixIcons.Symbol.ChevronBackward, "返回", Modifier.size(28.dp))
         }
+        Text(title, style = MiuixTheme.textStyles.title4)
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(label, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceSecondary)
+        Text(value, style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
+        SymbolIcon(
+            MiuixIcons.Symbol.Copy, contentDescription = "复制$label", modifier = Modifier.size(20.dp),
+            tint = MiuixTheme.colorScheme.onSurfaceSecondary,
+        )
     }
 }
 
@@ -681,22 +631,11 @@ private fun ManagementButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    TCQTPanel(
+    Button(
         onClick = onClick,
-        cornerRadius = 14.dp,
-        color = MiuixTheme.colorScheme.surfaceVariant,
+        insideMargin = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
         modifier = modifier,
     ) {
-        Box(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = text,
-                style = MiuixTheme.textStyles.button,
-                fontWeight = FontWeight.Bold,
-                color = color,
-            )
-        }
+        Text(text, style = MiuixTheme.textStyles.button, color = color)
     }
 }

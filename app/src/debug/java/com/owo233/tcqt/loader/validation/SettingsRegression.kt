@@ -10,6 +10,7 @@ import com.owo233.tcqt.ui.settings.SettingViewModel
 import com.owo233.tcqt.ui.settings.SettingsEditSession
 import java.io.ByteArrayOutputStream
 import java.io.File
+import androidx.core.graphics.createBitmap
 
 internal object SettingsRegression {
     fun run(app: Application): Int {
@@ -32,14 +33,14 @@ internal object SettingsRegression {
             val model = ViewModelProvider(holder, ViewModelProvider.NewInstanceFactory())[SettingViewModel::class.java]
             model.enterSearch()
             model.updateSearchQuery("复读")
-            check(model.featuresAt(model.currentPath, model.isSearchActive).isNotEmpty())
+            check(model.featuresAt(model.currentPath, model.searchQuery).isNotEmpty())
             model.openFeatureDetails("repeat_message")
             model.setTextValue("repeat_message.icon", encoded)
             check(model.hasPendingChanges && model.pendingChangeCount == 1)
             check(model.navigateUp())
             check(model.searchQuery == "复读" && model.hasPendingChanges)
             model.clearSearchQuery()
-            check(model.featuresAt(model.currentPath, model.isSearchActive).isEmpty())
+            check(model.featuresAt(model.currentPath, model.searchQuery).isEmpty())
             model.exitSearch()
             model.reloadPersistedSettings()
             check(!model.hasPendingChanges)
@@ -50,7 +51,7 @@ internal object SettingsRegression {
     }
 
     fun icon(): String {
-        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(32, 32)
         val bytes = ByteArrayOutputStream().use { output ->
             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
             output.toByteArray()

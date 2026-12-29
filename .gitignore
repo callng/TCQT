@@ -11,6 +11,7 @@ captures/
 .reasonix/
 .codebuddy/
 .claude/
+.agents/skills/
 
 # --- Gradle & Build Output ---
 .gradle/

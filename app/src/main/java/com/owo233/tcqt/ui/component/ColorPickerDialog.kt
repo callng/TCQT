@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,7 +38,7 @@ import com.owo233.tcqt.core.config.parseHexColor
 import top.yukonga.miuix.kmp.basic.HsvAlphaSlider
 import top.yukonga.miuix.kmp.basic.HsvValueSlider
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -55,11 +56,12 @@ fun ColorPickerDialog(
     val initialHsv = remember(initialColor) {
         FloatArray(3).also { AndroidColor.colorToHSV(initialColor.toArgb(), it) }
     }
-    var hue by remember(initialColor) { mutableFloatStateOf(initialHsv[0]) }
-    var saturation by remember(initialColor) { mutableFloatStateOf(initialHsv[1]) }
-    var value by remember(initialColor) { mutableFloatStateOf(initialHsv[2]) }
-    var alpha by remember(initialColor) { mutableFloatStateOf(if (supportsAlpha) initialColor.alpha else 1f) }
-    var hexText by remember(initialColor) { mutableStateOf(formatHexColor(initialColor.toArgb())) }
+    var hue by rememberSaveable(initialColor) { mutableFloatStateOf(initialHsv[0]) }
+    var saturation by rememberSaveable(initialColor) { mutableFloatStateOf(initialHsv[1]) }
+    var value by rememberSaveable(initialColor) { mutableFloatStateOf(initialHsv[2]) }
+    var alpha by rememberSaveable(initialColor) { mutableFloatStateOf(if (supportsAlpha) initialColor.alpha else 1f) }
+    var hexText by rememberSaveable(initialColor) { mutableStateOf(formatHexColor(initialColor.toArgb())) }
+    val complete = hexText.removePrefix("#").length == 6
 
     val selectedColor = Color.hsv(hue, saturation, value, alpha)
 
@@ -87,7 +89,7 @@ fun ColorPickerDialog(
                             .background(selectedColor, CircleShape)
                             .border(1.dp, MiuixTheme.colorScheme.outline, CircleShape),
                     )
-                    TextField(
+                    GlassTextField(
                         value = hexText,
                         onValueChange = { input ->
                             val normalized = input.uppercase()
@@ -114,6 +116,9 @@ fun ColorPickerDialog(
                     )
                 }
 
+                if (!complete) {
+                    Text("请输入 6 位十六进制颜色值", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
+                }
                 ColorWheel(
                     hue = hue,
                     saturation = saturation,
@@ -153,7 +158,7 @@ fun ColorPickerDialog(
             }
         },
         confirmButton = {
-            ActionButton(onClick = { onConfirm(selectedColor) }) {
+            ActionButton(enabled = complete, onClick = { onConfirm(selectedColor) }) {
                 Text("确定")
             }
         },

@@ -26,18 +26,28 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.owo233.tcqt.ui.component.TCQTPanel
+import com.owo233.tcqt.ui.component.recordBackdrop
+import com.owo233.tcqt.ui.component.rememberUiBackdrop
 import com.owo233.tcqt.ui.settings.model.CategoryUiState
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Cleanup
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.MagicWand
+import top.yukonga.miuix.kmp.icon.symbol.Menu
+import top.yukonga.miuix.kmp.icon.symbol.Messages
+import top.yukonga.miuix.kmp.icon.symbol.MoreCircle
+import top.yukonga.miuix.kmp.icon.symbol.Notifications
 import top.yukonga.miuix.kmp.icon.symbol.Report
+import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Toolbox
 import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.owo233.tcqt.ui.component.SymbolIcon as Icon
 
@@ -70,6 +80,31 @@ internal fun CategoryCard(
         modifier = modifier,
         title = category.label,
         insideMargin = SettingsRowPadding,
+        startAction = {
+            val symbol = when (category.label) {
+                "基础" -> MiuixIcons.Symbol.Settings
+                "聊天" -> MiuixIcons.Symbol.Messages
+                "菜单" -> MiuixIcons.Symbol.Menu
+                "外观" -> MiuixIcons.Symbol.MagicWand
+                "净化" -> MiuixIcons.Symbol.Cleanup
+                "高级" -> MiuixIcons.Symbol.Toolbox
+                "通知" -> MiuixIcons.Symbol.Notifications
+                "杂项" -> MiuixIcons.Symbol.MoreCircle
+                "调试" -> MiuixIcons.Symbol.Report
+                else -> MiuixIcons.Symbol.Folder
+            }
+            val active = category.enabledCount > 0
+            val tint = if (active) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceSecondary
+            Box(
+                Modifier.size(40.dp).squircleBackground(tint.copy(alpha = 0.10f), 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    symbol, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp),
+                    weight = if (active) SymbolWeights.Medium else SymbolWeights.Regular,
+                )
+            }
+        },
         endActions = {
             val style = MiuixTheme.textStyles.body2
             val color = MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -104,19 +139,21 @@ internal fun FeatureSummaryCard(
     onErrorClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val backdrop = rememberLayerBackdrop()
+    val backdrop = rememberUiBackdrop()
     val shape = remember { GlassShape(24.dp) }
     val material = GlassMaterials.puredThinGlass(colors.surface.luminance() < 0.5f)
     Box(Modifier.fillMaxWidth()) {
-        Box(
-            Modifier.matchParentSize().squircleClip(24.dp).layerBackdrop(backdrop)
-                .background(colors.surfaceContainer)
-                .background(Brush.linearGradient(listOf(
-                    colors.primary.copy(alpha = 0.18f),
-                    colors.secondaryContainer,
-                    colors.surfaceContainer,
-                ))),
-        )
+        if (backdrop != null) {
+            Box(
+                Modifier.matchParentSize().squircleClip(24.dp).recordBackdrop(backdrop)
+                    .background(colors.surfaceContainer)
+                    .background(Brush.linearGradient(listOf(
+                        colors.primary.copy(alpha = 0.18f),
+                        colors.secondaryContainer,
+                        colors.surfaceContainer,
+                    ))),
+            )
+        }
         Column(
             modifier = Modifier.fillMaxWidth().glassPanel(
                 backdrop = backdrop,
@@ -124,7 +161,7 @@ internal fun FeatureSummaryCard(
                 material = material,
                 shadow = null,
                 shading = false,
-                fallback = Modifier.squircleSurface(colors.surfaceContainer, 24.dp),
+                fallback = Modifier.background(colors.surfaceContainer),
             ).padding(horizontal = 18.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {

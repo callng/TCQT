@@ -4,6 +4,7 @@ import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -11,6 +12,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -26,14 +28,15 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.cos
@@ -43,7 +46,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
-internal fun rememberAboutGradient(): AboutGradient {
+internal fun rememberAboutGradient(pager: PagerState): AboutGradient {
     val surface = MiuixTheme.colorScheme.surface
     val foreground = MiuixTheme.colorScheme.onSurface
     val dark = surface.luminance() < 0.5f
@@ -68,8 +71,8 @@ internal fun rememberAboutGradient(): AboutGradient {
     val points = remember { FloatArray(8) }
     val colors = remember { FloatArray(16) }
     var pageSize by remember { mutableStateOf(Size.Zero) }
-    var pagePosition by remember { mutableStateOf(Offset.Zero) }
-    var titlePosition by remember { mutableStateOf(Offset.Zero) }
+    var pageCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var titleOffset by remember { mutableStateOf(Offset.Zero) }
     val titleShader = remember(shader) {
         if (Build.VERSION.SDK_INT >= 33 && shader != null) RuntimeShader(AboutTitleShader) else null
     }
@@ -80,29 +83,32 @@ internal fun rememberAboutGradient(): AboutGradient {
             }
         )
     }
-    LaunchedEffect(lifecycleOwner, palette) {
+    LaunchedEffect(lifecycleOwner, palette, pager) {
         // The shader is an Android 13 API; older supported hosts keep the same palette statically.
         if (Build.VERSION.SDK_INT < 33) return@LaunchedEffect
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val motionScale = coroutineContext[MotionDurationScale]
-            if (motionScale?.scaleFactor == 0f) return@repeatOnLifecycle
-            launch {
-                var nextStage = floor(colorStage.value) + 1f
-                while (isActive) {
-                    delay(palette.periodMillis.milliseconds)
-                    colorStage.animateTo(nextStage, spring(dampingRatio = 0.9f, stiffness = 35f))
-                    nextStage += 1f
+        snapshotFlow { !pager.isScrollInProgress && pager.currentPage == SettingsTab.About.ordinal }.collectLatest { active ->
+            if (!active) return@collectLatest
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val motionScale = coroutineContext[MotionDurationScale]
+                if (motionScale?.scaleFactor == 0f) return@repeatOnLifecycle
+                launch {
+                    var nextStage = floor(colorStage.value) + 1f
+                    while (isActive) {
+                        delay(palette.periodMillis.milliseconds)
+                        colorStage.animateTo(nextStage, spring(dampingRatio = 0.9f, stiffness = 35f))
+                        nextStage += 1f
+                    }
                 }
-            }
-            val startTime = time
-            val origin = withFrameNanos { it }
-            var previous = origin
-            while (isActive) {
-                val now = withFrameNanos { it }
-                if (now - previous < 1_000_000_000L / 60) continue
-                previous = now
-                val scale = motionScale?.scaleFactor ?: 1f
-                if (scale > 0f) time = startTime + (now - origin) / (1_000_000_000f * scale)
+                val startTime = time
+                val origin = withFrameNanos { it }
+                var previous = origin
+                while (isActive) {
+                    val now = withFrameNanos { it }
+                    if (now - previous < 1_000_000_000L / 60) continue
+                    previous = now
+                    val scale = motionScale?.scaleFactor ?: 1f
+                    if (scale > 0f) time = startTime + (now - origin) / (1_000_000_000f * scale)
+                }
             }
         }
     }
@@ -133,21 +139,22 @@ internal fun rememberAboutGradient(): AboutGradient {
     }
     return AboutGradient(
         background = Modifier.onSizeChanged { pageSize = Size(it.width.toFloat(), it.height.toFloat()) }
-            .onGloballyPositioned { pagePosition = it.positionInRoot() }
+            .onGloballyPositioned { pageCoordinates = it }
             .drawBehind {
                 drawRect(surface)
                 updateShader(size)
                 drawRect(brush)
             },
-        title = Modifier.onGloballyPositioned { titlePosition = it.positionInRoot() }
+        title = Modifier.onGloballyPositioned { title ->
+            pageCoordinates?.let { titleOffset = it.localPositionOf(title, Offset.Zero) }
+        }
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 if (Build.VERSION.SDK_INT >= 33 && titleShader != null && shader != null) {
                     updateShader(pageSize)
                     // setInputShader captures the native shader, so rebind after the frame uniforms change.
                     titleShader.setInputShader("background", shader)
-                    val offset = titlePosition - pagePosition
-                    titleShader.setFloatUniform("uOffset", offset.x, offset.y)
+                    titleShader.setFloatUniform("uOffset", titleOffset.x, titleOffset.y)
                     titleShader.setFloatUniform("uSurface", surface.red, surface.green, surface.blue)
                     titleShader.setFloatUniform("uDark", if (dark) 1f else 0f)
                     titleShader.setFloatUniform("uBlurRadius", 150.dp.toPx() / 3f)

@@ -114,7 +114,8 @@ class ChatGroupsPreviewActivity : ComponentActivity() {
             var editing by remember { mutableStateOf(intent.getStringExtra("edit")) }
             val rows = projectChatItems(chats, selected, groups, { it }, { null })
             SettingTheme(themeMode = if (intent.getBooleanExtra("dark", false)) ModuleThemeMode.Dark
-                else ModuleThemeMode.Light, monetEnabled = intent.getBooleanExtra("monet", false)) {
+                else ModuleThemeMode.Light, monetEnabled = intent.getBooleanExtra("monet", false),
+                blurEnabled = true, smoothCorners = true) {
                 UiScene {
                     if (manage) {
                         ChatGroupManager(groups, chats, onSave = { updated: List<CustomChatGroup> ->

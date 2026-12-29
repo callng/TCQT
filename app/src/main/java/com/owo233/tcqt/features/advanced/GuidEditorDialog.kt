@@ -13,6 +13,7 @@ import com.owo233.tcqt.ui.component.CompatibleComposeDialog
 import com.owo233.tcqt.ui.component.DialogForm
 import com.owo233.tcqt.ui.component.HostDialog
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.glass.GlassTextField as TextField
 
@@ -55,7 +56,7 @@ class GuidEditorDialog(
                                 commit { onSave(value) }
                             }
                         },
-                        primary = true,
+                        role = GlassDialogButtonRole.Primary,
                         modifier = Modifier.weight(1f),
                     ) {
                         Text("保存")

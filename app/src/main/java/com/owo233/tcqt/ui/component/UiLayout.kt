@@ -3,6 +3,7 @@ package com.owo233.tcqt.ui.component
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -13,13 +14,20 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 object UiMetrics {
     val PageMargin = 12.dp
@@ -41,6 +49,51 @@ fun Modifier.horizontalSafePadding() =
     windowInsetsPadding(
         WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)
     )
+
+/** Resolve moving app bars at layout time, keeping the lazy content independent of each frame. */
+@Composable
+internal fun PaddingValues.listPadding(
+    side: Dp,
+    topGap: Dp,
+    fixedHeader: Boolean = false,
+    navigation: PaddingValues = this,
+): PaddingValues {
+    val bars = this
+    return remember(bars, side, topGap, fixedHeader, navigation) {
+        object : PaddingValues by PaddingValues(horizontal = side) {
+            override fun calculateTopPadding() = topGap + if (fixedHeader) 0.dp else bars.calculateTopPadding()
+            override fun calculateBottomPadding() =
+                maxOf(bars.calculateBottomPadding(), navigation.calculateBottomPadding()) + 24.dp
+        }
+    }
+}
+
+@Composable
+internal fun Modifier.pageScroll(behavior: ScrollBehavior?): Modifier {
+    val bar = behavior?.state
+    val scroll = overScrollVertical(onOffsetChanged = remember(bar) { { bar?.overscrollOffset = it } })
+    return if (behavior == null) scroll else scroll.nestedScroll(behavior.nestedScrollConnection)
+}
+
+/** In-flow selectors rest on their own track. Only floating headers sample scrolling content. */
+@Composable
+internal fun InlineSegmentedTabs(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+) {
+    val textHeight = with(LocalDensity.current) { MiuixTheme.textStyles.body1.fontSize.toDp() }
+    GlassSegmentedTabRow(
+        tabs = tabs,
+        selectedIndex = selectedIndex,
+        onSelect = onSelect,
+        backdrop = rememberLayerBackdrop(),
+        surfaceAlpha = 0f,
+        shadow = null,
+        modifier = Modifier.fillMaxWidth(),
+        height = maxOf(48.dp, textHeight + 24.dp),
+    )
+}
 
 /** One lazy row in a visually continuous Miuix card. Keys and laziness belong to the caller. */
 @Composable

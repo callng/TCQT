@@ -72,6 +72,7 @@ import com.owo233.tcqt.ui.component.CompatibleComposeView
 import kotlinx.coroutines.isActive
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Edit
@@ -82,7 +83,9 @@ import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollHorizontal
 import top.yukonga.miuix.kmp.window.WindowListPopup
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -310,6 +313,7 @@ internal fun ChatGroupTabs(
                 LazyRow(
                     state = list,
                     modifier = Modifier.fillMaxSize()
+                        .overScrollHorizontal(isEnabled = { !reordering })
                         .semantics { collectionInfo = CollectionInfo(1, displayed.size) }
                         .pointerInput(ids, reordering) {
                             if (!reordering) return@pointerInput
@@ -457,6 +461,7 @@ private fun ChatGroupChip(
                 }
             }
         }
+        // The host only measures this ComposeView to the height of the tab strip.
         WindowListPopup(show = menu, onDismissRequest = { menu = false }, onDismissFinished = {
             action?.invoke()
             action = null
@@ -477,11 +482,10 @@ private fun ChatGroupChip(
 
 @Composable
 private fun FolderMenuItem(text: String, icon: VariableSymbol, destructive: Boolean = false, onClick: () -> Unit) {
-    val color = if (destructive) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceContainer
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick)
-        .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
-        Text(text, color = color, fontSize = 16.sp)
-    }
+    GlassPopupItem(
+        text = text,
+        icon = icon.toImageVector(),
+        contentColor = if (destructive) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceContainer,
+        onClick = onClick,
+    )
 }

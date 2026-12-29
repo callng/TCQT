@@ -3,7 +3,6 @@ package com.owo233.tcqt.ui.settings
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -53,6 +52,7 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Backup
 import top.yukonga.miuix.kmp.icon.symbol.Delete
@@ -62,6 +62,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Reset
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 import com.owo233.tcqt.ui.component.SymbolIcon as Icon
 
 class SettingActivity : BaseComposeActivity() {
@@ -143,6 +144,8 @@ class SettingActivity : BaseComposeActivity() {
         setContent {
             var moduleThemeMode by remember { mutableStateOf(ThemeSettings.themeMode) }
             var monetEnabled by remember { mutableStateOf(ThemeSettings.monetEnabled) }
+            var blurEnabled by remember { mutableStateOf(ThemeSettings.blurEnabled) }
+            var smoothCorners by remember { mutableStateOf(ThemeSettings.smoothCorners) }
             val resolvedDarkTheme = moduleThemeMode.resolveDark(isDarkTheme)
 
             SideEffect {
@@ -152,6 +155,8 @@ class SettingActivity : BaseComposeActivity() {
             SettingTheme(
                 themeMode = moduleThemeMode,
                 monetEnabled = monetEnabled,
+                blurEnabled = blurEnabled,
+                smoothCorners = smoothCorners,
                 systemDarkTheme = isDarkTheme,
             ) {
                 val viewModel = settingsModel
@@ -180,13 +185,13 @@ class SettingActivity : BaseComposeActivity() {
                                 result.settings.getValue(ThemeSettings.KEY_THEME_MODE) as String,
                             )
                             monetEnabled = result.settings.getValue(ThemeSettings.KEY_MONET_ENABLED) as Boolean
+                            blurEnabled = result.settings.getValue(ThemeSettings.KEY_BLUR_ENABLED) as Boolean
+                            smoothCorners = result.settings.getValue(ThemeSettings.KEY_SMOOTH_CORNERS) as Boolean
                             restartPrompt = RestartPrompt.Restore
                             Toasts.success("还原成功，已恢复 ${result.count} 项配置")
                         }
                     }
                 }
-
-                BackHandler(enabled = viewModel.navigationStack.size == 1) { finish() }
 
                 UiScene {
                     if (viewModel.transfer.busy) {
@@ -201,6 +206,7 @@ class SettingActivity : BaseComposeActivity() {
                         TCQTAlertDialog(
                             onDismissRequest = { showClearDialog = false },
                             title = "清空配置",
+                            confirmRole = GlassDialogButtonRole.Destructive,
                             text = { Text("是否清空所有模块配置？该操作不可逆，清空后将恢复为默认值。") },
                             confirmButton = {
                                 ActionButton(
@@ -209,6 +215,8 @@ class SettingActivity : BaseComposeActivity() {
                                         viewModel.clearAllSettings()
                                         moduleThemeMode = ThemeSettings.themeMode
                                         monetEnabled = ThemeSettings.monetEnabled
+                                        blurEnabled = ThemeSettings.blurEnabled
+                                        smoothCorners = ThemeSettings.smoothCorners
                                         restartPrompt = RestartPrompt.Clear
                                     }
                                 ) {
@@ -253,6 +261,7 @@ class SettingActivity : BaseComposeActivity() {
                         TCQTAlertDialog(
                             onDismissRequest = { showDexKitClearDialog = false },
                             title = "清空 DexKit 缓存",
+                            confirmRole = GlassDialogButtonRole.Destructive,
                             text = { Text("将删除 debug/release 的普通、热更新及旧版 DexKit 缓存，并重启宿主重新查找。") },
                             confirmButton = {
                                 ActionButton(
@@ -412,6 +421,16 @@ class SettingActivity : BaseComposeActivity() {
                                 .onSuccess { monetEnabled = enabled }
                                 .onFailure { Toasts.error("主题保存失败，请重试") }
                         },
+                        onBlurChange = { enabled ->
+                            runCatching { ThemeSettings.blurEnabled = enabled }
+                                .onSuccess { blurEnabled = enabled }
+                                .onFailure { Toasts.error("主题保存失败，请重试") }
+                        },
+                        onSmoothCornersChange = { enabled ->
+                            runCatching { ThemeSettings.smoothCorners = enabled }
+                                .onSuccess { smoothCorners = enabled }
+                                .onFailure { Toasts.error("主题保存失败，请重试") }
+                        },
                         onBack = { if (!viewModel.navigateUp()) finish() },
                         onSearchRequested = viewModel::enterSearch,
                         onSearchClosed = viewModel::exitSearch,
@@ -487,7 +506,7 @@ private fun BackupRestoreDialog(
         onDismissRequest = onDismissRequest,
         insideMargin = androidx.compose.ui.unit.DpSize(0.dp, 24.dp),
     ) {
-        Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
+        Column(Modifier.heightIn(max = 500.dp).overScrollVertical().verticalScroll(rememberScrollState(), overscrollEffect = null)) {
             BackupActionRow(MiuixIcons.Symbol.Backup, "备份模块设置", "导出当前配置", onBackup)
             BackupActionRow(MiuixIcons.Symbol.Folder, "选择备份目录", "更换目录并备份当前配置", onBackupWithNewDirectory)
             BackupActionRow(MiuixIcons.Symbol.Reset, "还原模块设置", "从备份文件覆盖当前配置", onRestore)

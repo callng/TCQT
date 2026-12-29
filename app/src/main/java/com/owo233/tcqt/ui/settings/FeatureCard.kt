@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -30,17 +31,20 @@ import com.owo233.tcqt.ui.component.textMatchRanges
 import com.owo233.tcqt.ui.settings.model.FeatureErrorUiState
 import com.owo233.tcqt.ui.settings.model.FeatureItemUiState
 import com.owo233.tcqt.ui.settings.model.FeatureOptionGroup
-import com.owo233.tcqt.ui.settings.model.FeatureSliderUiState
+import com.owo233.tcqt.ui.settings.model.FeatureSliderField
 import com.owo233.tcqt.ui.settings.model.TextAreaUiState
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Report
 import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -48,7 +52,6 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import com.owo233.tcqt.ui.component.SymbolIcon as Icon
-import top.yukonga.miuix.kmp.basic.TextField as OutlinedTextField
 
 @Composable
 internal fun FeatureCard(
@@ -58,39 +61,79 @@ internal fun FeatureCard(
     onFeatureEnabledChange: (Boolean) -> Unit,
     onFeatureClick: () -> Unit,
 ) {
-    val hasDetails = item.optionGroups.isNotEmpty() || item.sliders.isNotEmpty() ||
-        item.textAreas.isNotEmpty() || item.error != null
-    val isEntry = item.uiType == ActionUiType.ENTRY
+    val hasDetails = item.feature.fieldCount > 0 || item.error != null
+    val isEntry = item.feature.uiType == ActionUiType.ENTRY
     val opensPage = hasDetails || isEntry
-    val onClick = when {
-        hasDetails -> onOpenDetails
-        isEntry -> onFeatureClick
-        item.initReady -> { { onFeatureEnabledChange(!item.enabled) } }
+    val rowEnabled = item.initReady || item.error != null
+    val modifier = if (hasDetails) Modifier.navTransitionSource(SettingsRoute(SettingsPage.Feature, item.feature.key)) else Modifier
+    val summary = item.feature.desc.takeIf(String::isNotBlank)
+    val status = when {
+        !item.initReady -> "当前宿主不支持"
+        item.error != null -> "运行异常 · 点击查看"
+        item.hasPending -> "未保存"
         else -> null
     }
-    val rowEnabled = item.initReady || item.error != null
+    val statusLine: (@Composable () -> Unit)? = status?.let {
+        {
+            Text(
+                text = it,
+                style = MiuixTheme.textStyles.footnote2,
+                color = if (item.error != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceSecondary,
+            )
+        }
+    }
+    val enabledLabel: @Composable () -> Unit = {
+        if (!isEntry && item.initReady) {
+            Text(
+                text = if (item.enabled) "已开启" else "未开启",
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+    }
+    val open = if (hasDetails) onOpenDetails else onFeatureClick
+    if (searchQuery.isBlank()) {
+        if (opensPage) {
+            ArrowPreference(
+                title = item.feature.label,
+                summary = summary,
+                modifier = modifier,
+                enabled = rowEnabled,
+                insideMargin = SettingsRowPadding,
+                endActions = { enabledLabel() },
+                bottomAction = statusLine,
+                onClick = open,
+            )
+        } else {
+            SwitchPreference(
+                title = item.feature.label,
+                summary = summary,
+                checked = item.initReady && item.enabled,
+                enabled = item.initReady,
+                insideMargin = SettingsRowPadding,
+                bottomAction = statusLine,
+                onCheckedChange = onFeatureEnabledChange,
+            )
+        }
+        return
+    }
+
+    // Preference takes plain strings. Search results also need annotated matches.
     val colors = MiuixTheme.colorScheme
-    val titleColor = if (rowEnabled) colors.onBackground else colors.disabledOnSecondaryVariant
-    val summaryColor = if (rowEnabled) colors.onSurfaceVariantSummary else colors.disabledOnSecondaryVariant
     BasicComponent(
-        modifier = if (hasDetails) Modifier.navTransitionSource(SettingsRoute(SettingsPage.Feature, item.key)) else Modifier,
+        modifier = modifier,
         enabled = rowEnabled,
         insideMargin = SettingsRowPadding,
-        onClick = onClick,
+        role = if (opensPage) Role.Button else Role.Switch,
+        onClick = if (opensPage) open else ({ onFeatureEnabledChange(!item.enabled) }),
+        bottomAction = statusLine,
         endActions = {
             if (opensPage) {
-                if (!isEntry && item.initReady) {
-                    Text(
-                        text = if (item.enabled) "已开启" else "未开启",
-                        style = MiuixTheme.textStyles.body2,
-                        color = summaryColor,
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
-                }
+                enabledLabel()
                 Icon(
                     MiuixIcons.Symbol.ChevronForward,
                     contentDescription = null,
-                    modifier = Modifier.size(width = 10.dp, height = 16.dp),
+                    modifier = Modifier.padding(start = 8.dp).size(width = 10.dp, height = 16.dp),
                     tint = if (rowEnabled) colors.onSurfaceVariantActions else colors.disabledOnSecondaryVariant,
                 )
             } else {
@@ -105,26 +148,13 @@ internal fun FeatureCard(
         Text(
             text = rememberHighlightedText(item.feature.label, searchQuery),
             style = MiuixTheme.textStyles.headline1,
-            color = titleColor,
+            color = if (rowEnabled) colors.onBackground else colors.disabledOnSecondaryVariant,
         )
-        if (item.feature.desc.isNotBlank()) {
+        if (summary != null) {
             Text(
-                text = rememberHighlightedText(item.feature.desc, searchQuery),
+                text = rememberHighlightedText(summary, searchQuery),
                 style = MiuixTheme.textStyles.body2,
-                color = summaryColor,
-            )
-        }
-        if (!item.initReady || item.error != null || item.hasPending) {
-            Text(
-                text = when {
-                    !item.initReady -> "当前宿主不支持"
-                    item.error != null -> "运行异常 · 点击查看"
-                    else -> "未保存"
-                },
-                style = MiuixTheme.textStyles.footnote2,
-                color = if (item.error != null) MiuixTheme.colorScheme.error
-                    else summaryColor,
-                modifier = Modifier.padding(top = 4.dp),
+                color = if (rowEnabled) colors.onSurfaceVariantSummary else colors.disabledOnSecondaryVariant,
             )
         }
     }
@@ -156,7 +186,7 @@ internal fun FeatureTextArea(
         )
         val textFieldModifier = Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoViewRequester)
             .onFocusChanged { isFocused = it.isFocused }
-        OutlinedTextField(
+        GlassTextField(
             value = area.value,
             onValueChange = onValueChange,
             modifier = textFieldModifier,
@@ -298,7 +328,7 @@ internal fun OptionGroup(
 }
 
 @Composable
-internal fun FeatureSlider(slider: FeatureSliderUiState, onValueChange: (Int) -> Unit) {
+internal fun FeatureSlider(slider: FeatureSliderField, value: Int, onValueChange: (Int) -> Unit) {
     val points =
         remember(slider.min, slider.max, slider.step) {
             if (slider.step > 1)
@@ -309,8 +339,8 @@ internal fun FeatureSlider(slider: FeatureSliderUiState, onValueChange: (Int) ->
         }
     top.yukonga.miuix.kmp.preference.SliderPreference(
         title = slider.label,
-        valueText = "${slider.value}${slider.suffix}",
-        value = slider.value.toFloat().coerceIn(slider.min.toFloat(), slider.max.toFloat()),
+        valueText = "$value${slider.suffix}",
+        value = value.toFloat(),
         onValueChange = { onValueChange(it.roundToInt()) },
         valueRange = slider.min.toFloat()..slider.max.toFloat(),
         showKeyPoints = slider.step > 1,

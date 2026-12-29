@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -21,14 +22,13 @@ import com.owo233.tcqt.core.env.Toasts
 import com.owo233.tcqt.core.log.ActionErrorStore
 import com.owo233.tcqt.core.log.Log
 import com.owo233.tcqt.host.service.AntiRecallConfig
-import com.owo233.tcqt.ui.settings.model.CategoryNode
-import com.owo233.tcqt.ui.settings.model.CategoryUiState
+import com.owo233.tcqt.ui.settings.model.CategoryDirectory
 import com.owo233.tcqt.ui.settings.model.FeatureErrorUiState
 import com.owo233.tcqt.ui.settings.model.FeatureItemUiState
 import com.owo233.tcqt.ui.settings.model.FeatureOptionGroup
 import com.owo233.tcqt.ui.settings.model.FeatureSliderField
-import com.owo233.tcqt.ui.settings.model.FeatureSliderUiState
 import com.owo233.tcqt.ui.settings.model.SettingFeature
+import com.owo233.tcqt.ui.settings.model.TextAreaField
 import com.owo233.tcqt.ui.settings.model.TextAreaUiState
 import com.owo233.tcqt.ui.settings.model.normalizeSliderValue
 import kotlinx.coroutines.Dispatchers
@@ -60,16 +60,16 @@ class SettingViewModel : ViewModel() {
         private set
 
     internal val navigationStack = navBackStackOf(SettingsRoute())
+    internal val tabPager = PagerState { SettingsTab.entries.size }
     private val currentRoute get() = navigationStack.last() as SettingsRoute
 
     val detailFeatureKey: String?
         get() = currentRoute.takeIf { it.page == SettingsPage.Feature }?.key
-    val isAppearanceActive get() = currentRoute.page == SettingsPage.Appearance
-    val isAboutActive get() = currentRoute.page == SettingsPage.About
     val isErrorOverviewActive get() = currentRoute.page == SettingsPage.Errors
 
-    fun openAppearance() { navigationStack.add(SettingsRoute(SettingsPage.Appearance)) }
-    fun openAbout() { navigationStack.add(SettingsRoute(SettingsPage.About)) }
+    fun openAppearance() {
+        if (navigationStack.showsSettingsTabs && !isSearchActive) tabPager.requestScrollToPage(SettingsTab.General.ordinal)
+    }
 
     internal fun feature(key: String): FeatureItemUiState? =
         featureByKey[key]?.let(::toFeatureItemUiState)
@@ -90,12 +90,12 @@ class SettingViewModel : ViewModel() {
     private val sliderByKey: Map<String, FeatureSliderField> =
         allFeatures.flatMap { it.sliders }.associateBy { it.key }
 
-    private val textAreaByKey: Map<String, com.owo233.tcqt.ui.settings.model.TextAreaField> =
+    private val textAreaByKey: Map<String, TextAreaField> =
         allFeatures.flatMap { it.textAreas }.associateBy { it.key }
 
     // ───── Category tree ─────
 
-    private val rootNodes: List<CategoryNode> = CategoryTreeBuilder.buildCategoryTree(allFeatures)
+    private val directory = CategoryDirectory(allFeatures)
 
     // ───── Navigation ─────
 
@@ -103,11 +103,9 @@ class SettingViewModel : ViewModel() {
         get() = navigationStack.filterIsInstance<SettingsRoute>()
             .last { it.page == SettingsPage.Directory }.key
 
-    val isAtRoot: Boolean get() = navigationStack.size == 1
-
     // ───── Search ─────
 
-    private val search = SettingsSearchState(
+    internal val search = SettingsSearchState(
         readHistory = { TCQTSetting.getRawString("search_history") },
         writeHistory = { TCQTSetting.putRawString("search_history", it) },
         failure = { Log.e("Failed to persist search history", it) },
@@ -155,16 +153,14 @@ class SettingViewModel : ViewModel() {
 
     // ───── Derived state ─────
 
-    val errorFeatures: State<List<FeatureItemUiState>> = derivedStateOf {
+    val errorFeatures: State<List<SettingFeature>> = derivedStateOf {
         allFeatures
             .filter { actionErrors.containsKey(it.key) }
             .sortedByDescending { actionErrors[it.key]?.occurredAt ?: 0L }
-            .map(::toFeatureItemUiState)
     }
 
     internal fun categoryTitle(path: String): String =
-        if (path.isEmpty()) "设置"
-        else resolveNode(path)?.let { it.label.ifBlank { it.name } } ?: path.substringAfterLast('/')
+        if (path.isEmpty()) "设置" else path.substringAfterLast('/')
 
     init {
         AntiRecallConfig.migrateLegacyOptions()
@@ -180,8 +176,11 @@ class SettingViewModel : ViewModel() {
     }
 
     fun navigateUp(): Boolean {
+        if (currentRoute == search.session?.owner) {
+            exitSearch()
+            return true
+        }
         if (navigationStack.size == 1) return false
-        if (currentRoute.page == SettingsPage.Search) search.exit()
         navigationStack.removeAt(navigationStack.lastIndex)
         return true
     }
@@ -189,6 +188,7 @@ class SettingViewModel : ViewModel() {
     fun navigateToRoot() {
         search.exit()
         navigationStack.removeRange(1, navigationStack.size)
+        tabPager.requestScrollToPage(SettingsTab.Features.ordinal)
     }
 
     fun openErrorOverview() {
@@ -199,15 +199,12 @@ class SettingViewModel : ViewModel() {
     // ───── Search ─────
 
     fun enterSearch() {
-        search.enter()
-        navigationStack.add(SettingsRoute(SettingsPage.Search))
+        getScrollState("search").requestScrollToItem(0)
+        search.enter(currentRoute)
     }
-    fun exitSearch() {
-        search.exit()
-        navigationStack.removeAll { (it as SettingsRoute).page == SettingsPage.Search }
-    }
+    fun exitSearch() = search.exit()
     fun updateSearchQuery(value: String) = search.update(value)
-    fun clearSearchQuery() = search.update("")
+    fun clearSearchQuery() = updateSearchQuery("")
     fun addSearchHistory(query: String) = search.add(query)
     fun clearSearchHistory() = search.clear()
 
@@ -223,16 +220,8 @@ class SettingViewModel : ViewModel() {
         }
     }
 
-    internal fun contactPickerField(settingKey: String): TextAreaUiState? {
-        val field = textAreaByKey[settingKey]?.takeIf { it.isContactPicker } ?: return null
-        return TextAreaUiState(
-            key = field.key,
-            label = field.label,
-            placeholder = field.placeholder,
-            value = effectiveString(field.key),
-            isContactPicker = true,
-        )
-    }
+    internal fun contactPickerField(settingKey: String): TextAreaUiState? =
+        textAreaByKey[settingKey]?.takeIf { it.isContactPicker }?.let(::textAreaState)
 
     fun reloadActionErrors() {
         errorReloadJob?.cancel()
@@ -339,161 +328,23 @@ class SettingViewModel : ViewModel() {
         transfer.start { ConfigBackupManager.restoreConfig(app, uri) }
     }
 
-    // ───── Internal: category building ─────
+    internal fun categoriesAt(path: String) = directory.categoriesAt(path, ::isFeatureUiEnabled)
 
-    internal fun categoriesAt(path: String): List<CategoryUiState> {
-        val nodes =
-            if (path.isEmpty()) {
-                rootNodes
-            } else {
-                val node = resolveNode(path) ?: return emptyList()
-                node.children
-            }
-
-        return nodes
-            .filter { it.featureKeys.isNotEmpty() || it.children.isNotEmpty() }
-            .filterNot { isCollapsibleNode(it) }
-            .sortedWith(categoryNodeComparator)
-            .map { node -> toCategoryUiState(node) }
+    internal fun featuresAt(path: String, query: String? = null): List<SettingFeature> {
+        if (query == null) return directory.featuresAt(path)
+        if (query.isBlank()) return emptyList()
+        val ranked = FeatureSearch.rank(allFeatures.map {
+            FeatureSearch.Entry(it.key, it.label, it.desc, it.order)
+        }, query)
+        return ranked.mapNotNull(featureByKey::get)
     }
 
-    /**
-     * A leaf node with exactly one feature carrying the node's own label is redundant: its category
-     * page would show a single feature named like the category, so the feature is hoisted to the
-     * parent level instead.
-     */
-    private fun isCollapsibleNode(node: CategoryNode): Boolean {
-        if (node.children.isNotEmpty()) return false
-        if (node.featureKeys.size != 1) return false
-        val featureKey = node.featureKeys.single()
-        val feature = featureByKey[featureKey] ?: return false
-        return node.label == feature.label
-    }
-
-    private fun getCollapsedFeatureKeys(path: String): List<String> {
-        val nodes =
-            if (path.isEmpty()) {
-                rootNodes
-            } else {
-                val node = resolveNode(path) ?: return emptyList()
-                node.children
-            }
-        return nodes.filter { isCollapsibleNode(it) }.flatMap { it.featureKeys }
-    }
-
-    private fun toCategoryUiState(node: CategoryNode): CategoryUiState {
-        val isLeaf = node.children.isEmpty()
-        val allKeysInSubtree = collectFeatureKeys(node)
-        val enabledInSubtree = allKeysInSubtree.count { isFeatureUiEnabled(it) }
-
-        return CategoryUiState(
-            name = node.name,
-            fullPath = node.fullPath,
-            depth = node.depth,
-            label = node.label.ifBlank { node.name },
-            uiOrder = node.uiOrder,
-            featureKeys = node.featureKeys,
-            children =
-                node.children.sortedWith(categoryNodeComparator).map { toCategoryUiState(it) },
-            isLeaf = isLeaf,
-            enabledCount = enabledInSubtree,
-            totalFeatureCount = allKeysInSubtree.size,
-        )
-    }
-
-    private val categoryNodeComparator =
-        compareByDescending<CategoryNode> { collectFeatureKeys(it).size }
-            .thenBy { it.uiOrder }
-            .thenBy { node -> node.label.ifBlank { node.name } }
-
-    private fun collectFeatureKeys(node: CategoryNode): List<String> {
-        val result = mutableListOf<String>()
-        result.addAll(node.featureKeys)
-        node.children.forEach { result.addAll(collectFeatureKeys(it)) }
-        return result
-    }
-
-    private fun resolveNode(fullPath: String): CategoryNode? {
-        if (fullPath.isEmpty()) return null
-
-        val segments = fullPath.split("/")
-        var currentList = rootNodes
-        for (segment in segments) {
-            val node = currentList.find { it.name == segment } ?: return null
-            if (segment == segments.last()) return node
-            currentList = node.children
-        }
-        return null
-    }
-
-    // ───── Internal: feature computation ─────
-
-    internal fun featuresAt(path: String, searching: Boolean): List<FeatureItemUiState> {
-        val keyword = if (searching) searchQuery.trim() else ""
-        if (searching && keyword.isBlank()) return emptyList()
-
-        if (keyword.isNotBlank()) {
-            val ranked = FeatureSearch.rank(allFeatures.map {
-                FeatureSearch.Entry(it.key, it.label, it.desc, it.order)
-            }, keyword)
-            return ranked.mapNotNull(featureByKey::get).map(::toFeatureItemUiState)
-        }
-
-        // Normal mode: features whose categoryPath matches the current path,
-        // plus features collapsed in from redundant child nodes.
-        val collapsedKeys = getCollapsedFeatureKeys(path)
-        val explicitFeatures =
-            if (path.isEmpty()) {
-                emptyList()
-            } else {
-                allFeatures.filter { feature ->
-                    feature.categoryPath.joinToString("/") == path
-                }
-            }
-
-        val collapsedFeatures = collapsedKeys.mapNotNull { key -> featureByKey[key] }
-        val allVisibleFeatures =
-            (explicitFeatures + collapsedFeatures).distinctBy { it.key }.sortedBy { it.order }
-
-        return allVisibleFeatures.map { feature -> toFeatureItemUiState(feature) }
-    }
-
-    private fun toFeatureItemUiState(feature: SettingFeature): FeatureItemUiState {
+    internal fun toFeatureItemUiState(feature: SettingFeature): FeatureItemUiState {
         val initReady = FeatureCatalog.isInitReady(feature.key)
         return FeatureItemUiState(
-            key = feature.key,
             feature = feature,
             enabled = initReady && effectiveBoolean(feature.key),
             hasPending = hasPendingFor(feature),
-            optionGroups = feature.optionGroups,
-            optionValues = feature.optionGroups.associate { it.key to currentOptionValue(it) },
-            sliders =
-                feature.sliders.map { field ->
-                    FeatureSliderUiState(
-                        key = field.key,
-                        label = field.label,
-                        min = field.min,
-                        max = field.max,
-                        step = field.step,
-                        suffix = field.suffix,
-                        value =
-                            effectiveInt(field.key, field.defaultValue)
-                                .coerceIn(field.min, field.max),
-                    )
-                },
-            textAreas =
-                feature.textAreas.map { area ->
-                    TextAreaUiState(
-                        key = area.key,
-                        label = area.label,
-                        placeholder = area.placeholder,
-                        value = effectiveString(area.key),
-                        isPngIcon = area.isPngIcon,
-                        isColor = area.isColor,
-                        isContactPicker = area.isContactPicker,
-                    )
-                },
-            uiType = feature.uiType,
             error = actionErrors[feature.key],
             initReady = initReady,
         )
@@ -515,83 +366,25 @@ class SettingViewModel : ViewModel() {
         return featureByKey[key]?.uiType != ActionUiType.ENTRY && editSession.boolean(key)
     }
 
-    private fun effectiveInt(key: String, fallback: Int = 0): Int {
-        return editSession.int(key, fallback)
-    }
+    internal fun textAreaState(field: TextAreaField) = TextAreaUiState(
+        key = field.key,
+        label = field.label,
+        placeholder = field.placeholder,
+        value = editSession.string(field.key),
+        isPngIcon = field.isPngIcon,
+        isColor = field.isColor,
+        isContactPicker = field.isContactPicker,
+    )
 
-    private fun effectiveString(key: String): String {
-        return editSession.string(key)
-    }
+    internal fun currentSliderValue(field: FeatureSliderField) =
+        editSession.int(field.key, field.defaultValue).coerceIn(field.min, field.max)
 
-    private fun currentOptionValue(group: FeatureOptionGroup): Int {
-        val baseValue = group.normalizeValue(effectiveInt(group.key, group.fallbackValue))
+    internal fun currentOptionValue(group: FeatureOptionGroup): Int {
+        val baseValue = group.normalizeValue(editSession.int(group.key, group.fallbackValue))
         return if (group.isMulti) {
             baseValue
         } else {
             group.options.firstOrNull { it.value == baseValue }?.value ?: group.fallbackValue
         }
-    }
-}
-
-private object CategoryTreeBuilder {
-
-    class TreeNode {
-
-        var pathSegment: String = ""
-        var fullPath: String = ""
-        var depth: Int = 0
-        var label: String = ""
-        var uiOrder: Int = 1000
-        val children: MutableList<TreeNode> = mutableListOf()
-        val featureKeys: MutableList<String> = mutableListOf()
-    }
-
-    fun buildCategoryTree(features: List<SettingFeature>): List<CategoryNode> {
-        val root = TreeNode()
-
-        for (feat in features) {
-            var current = root
-            for (i in feat.categoryPath.indices) {
-                val segment = feat.categoryPath[i]
-                val isLast = i == feat.categoryPath.lastIndex
-                val existing = current.children.find { it.pathSegment == segment }
-                val node =
-                    existing
-                        ?: TreeNode()
-                            .apply {
-                                pathSegment = segment
-                                fullPath =
-                                    if (current == root) segment else "${current.fullPath}/$segment"
-                                depth = i
-                                label = segment
-                            }
-                            .also { current.children.add(it) }
-                if (isLast) {
-                    node.featureKeys.add(feat.key)
-                    node.uiOrder = feat.order
-                }
-                current = node
-            }
-        }
-
-        fun sortTree(node: TreeNode) {
-            node.children.sortWith(compareBy<TreeNode> { it.depth }.thenBy { it.uiOrder })
-            node.children.forEach { sortTree(it) }
-        }
-        sortTree(root)
-
-        fun toCategoryNode(node: TreeNode): CategoryNode {
-            return CategoryNode(
-                name = node.pathSegment,
-                fullPath = node.fullPath,
-                depth = node.depth,
-                label = node.label,
-                uiOrder = node.uiOrder,
-                featureKeys = node.featureKeys,
-                children = node.children.map { toCategoryNode(it) },
-            )
-        }
-
-        return root.children.map { toCategoryNode(it) }
     }
 }

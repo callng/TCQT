@@ -4,17 +4,25 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -28,28 +36,32 @@ import com.owo233.tcqt.ui.component.ActionButton
 import com.owo233.tcqt.ui.component.AdaptiveContent
 import com.owo233.tcqt.ui.component.CompatibleComposeActivity
 import com.owo233.tcqt.ui.component.PreferenceSegment
+import com.owo233.tcqt.ui.component.SearchField
 import com.owo233.tcqt.ui.component.TCQTAlertDialog
 import com.owo233.tcqt.ui.component.horizontalSafePadding
+import com.owo233.tcqt.ui.component.listPadding
+import com.owo233.tcqt.ui.component.pageScroll
+import com.owo233.tcqt.ui.component.recordBackdrop
+import com.owo233.tcqt.ui.component.rememberUiBackdrop
+import java.util.UUID
+import java.util.WeakHashMap
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
-import java.util.UUID
-import java.util.WeakHashMap
 import com.owo233.tcqt.ui.component.SymbolIcon as Icon
 import top.yukonga.miuix.kmp.glass.GlassTextField as TextField
 
@@ -100,12 +112,12 @@ internal fun ChatGroupManager(
     val initial = groups.firstOrNull { it.id == initialGroupId }
     val direct = initial != null
     var editingId by rememberSaveable { mutableStateOf(initial?.id) }
-    var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
+    val name = rememberTextFieldState(initial?.name.orEmpty())
     var members by rememberSaveable { mutableStateOf(initial?.members.orEmpty()) }
     var picking by rememberSaveable { mutableStateOf(initialPicker && initial != null) }
     var pickedMembers by rememberSaveable { mutableStateOf(initial?.members.orEmpty()) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    val query = rememberTextFieldState()
+    var error by remember(name.text.toString()) { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
     val original = groups.firstOrNull { it.id == editingId }
     val back = {
@@ -129,22 +141,15 @@ internal fun ChatGroupManager(
     }
     if (deleting) {
         TCQTAlertDialog(title = "删除文件夹“${original?.name}”？", onDismissRequest = { deleting = false },
+            confirmRole = GlassDialogButtonRole.Destructive,
             text = {
                 Text("会话仍保留在“全部”中。")
                 error?.let { Text(it, color = MiuixTheme.colorScheme.error) }
             },
             dismissButton = { ActionButton(onClick = { deleting = false }) { Text("取消") } },
             confirmButton = { ActionButton(onClick = { commit(groups.filterNot { it.id == editingId }) }) {
-                Text("删除", color = MiuixTheme.colorScheme.error)
+                Text("删除")
             } })
-    }
-    val candidates = remember(chats, members) {
-        chats + members.filterKeys { key -> chats.none { it.key == key } }
-            .map { (key, title) -> ChatSummary(key, title, -1, false) }
-    }
-    val visible = remember(candidates, query) {
-        val text = query.trim()
-        candidates.filter { it.title.contains(text, ignoreCase = true) || it.detail.contains(text, ignoreCase = true) }
     }
     val title = when {
         picking -> "添加聊天"
@@ -152,11 +157,31 @@ internal fun ChatGroupManager(
         original == null -> "新建文件夹"
         else -> "编辑文件夹"
     }
-    val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
-    Scaffold(modifier = Modifier.imePadding(), topBar = {
-        GlassTopAppBar(title = title, expandable = false, backdrop = backdrop, progressiveBlur = true, buttonSize = 48.dp, navigationIcon = {
-            GlassIconButton(onClick = back) { Icon(MiuixIcons.Symbol.Back, contentDescription = "返回") }
-        })
+    val backdrop = rememberUiBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+    val folders = rememberLazyListState()
+    val editor = rememberLazyListState()
+    val picker = rememberLazyListState()
+    val list = when {
+        picking -> picker
+        editingId != null -> editor
+        else -> folders
+    }
+    val scroll = MiuixScrollBehavior()
+    Scaffold(modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).imePadding(), topBar = {
+        GlassTopAppBar(
+            title = title,
+            expandable = false,
+            backdrop = backdrop,
+            progressiveBlur = backdrop != null,
+            isContentScrolled = !picking && list.canScrollBackward,
+            scrollBehavior = scroll,
+            buttonSize = 48.dp,
+            navigationIcon = {
+                GlassIconButton(onClick = back) {
+                    Icon(MiuixIcons.Symbol.ChevronBackward, contentDescription = "返回", modifier = Modifier.size(28.dp))
+                }
+            },
+        )
     }, bottomBar = {
         if (editingId != null) AdaptiveContent { side ->
             GlassFloatingToolbar(
@@ -167,12 +192,12 @@ internal fun ChatGroupManager(
             ) {
                 Row(Modifier.fillMaxWidth().padding(6.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ActionButton(primary = true, modifier = Modifier.weight(1f), onClick = {
+                    ActionButton(role = GlassDialogButtonRole.Primary, modifier = Modifier.weight(1f), onClick = {
                         if (picking) {
                             members = pickedMembers
                             picking = false
                         } else {
-                            val trimmed = name.trim()
+                            val trimmed = name.text.toString().trim()
                             error = when {
                                 trimmed.isEmpty() -> "请输入文件夹名称"
                                 trimmed.length > 20 -> "文件夹名称最多 20 个字符"
@@ -191,18 +216,45 @@ internal fun ChatGroupManager(
         }
     }) { insets ->
         AdaptiveContent { side ->
-            Column(Modifier.fillMaxSize().layerBackdrop(backdrop).horizontalSafePadding().padding(
-                top = insets.calculateTopPadding(), bottom = insets.calculateBottomPadding())) {
-                if (picking) TextField(value = query, onValueChange = { query = it }, label = "搜索会话",
-                    singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = side, vertical = 12.dp))
-                LazyColumn(Modifier.fillMaxSize().overScrollVertical(),
-                    contentPadding = PaddingValues(start = side, end = side, top = 12.dp,
-                        bottom = 24.dp)) {
+            val headingPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+            Column(Modifier.fillMaxSize().recordBackdrop(backdrop).horizontalSafePadding().consumeWindowInsets(insets)) {
+                val visible = if (picking) {
+                    val candidates = remember(chats, members) {
+                        val known = chats.mapTo(hashSetOf()) { it.key }
+                        chats + members.filterKeys { it !in known }
+                            .map { (key, title) -> ChatSummary(key, title, -1, false) }
+                    }
+                    val text = query.text.toString().trim()
+                    remember(candidates, text) {
+                        if (text.isEmpty()) candidates else candidates.filter {
+                            it.title.contains(text, ignoreCase = true) || it.detail.contains(text, ignoreCase = true)
+                        }
+                    }
+                } else emptyList()
+                if (picking) {
+                    SearchField(
+                        state = query,
+                        onQueryChange = { picker.requestScrollToItem(0) },
+                        label = "搜索会话",
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = side)
+                            .padding(top = insets.calculateTopPadding() + 8.dp, bottom = 12.dp),
+                    )
+                }
+                LazyColumn(
+                    state = list,
+                    modifier = Modifier.fillMaxSize().pageScroll(if (picking) null else scroll),
+                    overscrollEffect = null,
+                    contentPadding = insets.listPadding(side, if (picking) 0.dp else 12.dp, fixedHeader = picking),
+                ) {
                     when {
                         picking -> {
                             if (visible.isEmpty()) item { Text("没有匹配的会话", Modifier.padding(16.dp),
                                 color = MiuixTheme.colorScheme.onSurfaceSecondary) }
-                            itemsIndexed(visible, key = { _, chat -> "chat:${chat.key}" }) { index, chat ->
+                            itemsIndexed(
+                                visible,
+                                key = { _, chat -> "chat:${chat.key}" },
+                                contentType = { _, _ -> "chat" },
+                            ) { index, chat ->
                                 PreferenceSegment(first = index == 0, last = index == visible.lastIndex) {
                                     CheckboxPreference(title = chat.title, summary = chat.detail.takeIf { it.isNotEmpty() },
                                         checked = chat.key in pickedMembers, onCheckedChange = { checked ->
@@ -215,20 +267,27 @@ internal fun ChatGroupManager(
                         }
                         editingId != null -> {
                             item(key = "name") {
-                                SmallTitle("文件夹名称")
-                                TextField(value = name, onValueChange = { name = it; error = null },
-                                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                                SmallTitle("文件夹名称", insideMargin = headingPadding)
+                                TextField(
+                                    state = name,
+                                    lineLimits = TextFieldLineLimits.SingleLine,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                                 error?.let { Text(it, Modifier.padding(12.dp), color = MiuixTheme.colorScheme.error) }
                             }
                             item(key = "add") {
-                                SmallTitle("包含的聊天")
+                                SmallTitle("包含的聊天", insideMargin = headingPadding)
                                 PreferenceSegment(first = true, last = members.isEmpty()) {
                                     ArrowPreference(title = "添加聊天", onClick = {
-                                        pickedMembers = members; query = ""; picking = true
+                                        pickedMembers = members; query.clearText(); picker.requestScrollToItem(0); picking = true
                                     })
                                 }
                             }
-                            itemsIndexed(members.entries.toList(), key = { _, member -> member.key }) { index, member ->
+                            itemsIndexed(
+                                members.entries.toList(),
+                                key = { _, member -> member.key },
+                                contentType = { _, _ -> "member" },
+                            ) { index, member ->
                                 PreferenceSegment(first = false, last = index == members.size - 1) {
                                     BasicComponent(title = member.value, endActions = {
                                         IconButton(onClick = { members = HashMap(members).apply { remove(member.key) } }) {
@@ -251,14 +310,22 @@ internal fun ChatGroupManager(
                                 PreferenceSegment(first = index == 0, last = false) {
                                     if (group == null) BasicComponent(title = tab.title)
                                     else ArrowPreference(title = group.name, summary = "${group.members.size} 个聊天", onClick = {
-                                        editingId = group.id; name = group.name; members = group.members; error = null
+                                        editor.requestScrollToItem(0)
+                                        editingId = group.id
+                                        name.setTextAndPlaceCursorAtEnd(group.name)
+                                        members = group.members
+                                        error = null
                                     })
                                 }
                             }
                             item(key = "create") {
                                 PreferenceSegment(first = tabs.isEmpty(), last = true) {
                                     BasicComponent(title = "新建文件夹", titleColor = BasicComponentDefaults.titleColor(MiuixTheme.colorScheme.primary), onClick = {
-                                        editingId = "custom:${UUID.randomUUID()}"; name = ""; members = emptyMap(); error = null
+                                        editor.requestScrollToItem(0)
+                                        editingId = "custom:${UUID.randomUUID()}"
+                                        name.clearText()
+                                        members = emptyMap()
+                                        error = null
                                     })
                                 }
                             }

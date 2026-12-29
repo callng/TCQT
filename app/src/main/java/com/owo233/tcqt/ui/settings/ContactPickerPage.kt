@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -25,14 +26,16 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,31 +48,28 @@ import com.owo233.tcqt.host.service.AccountContactsRepository
 import com.owo233.tcqt.host.service.AccountContactsSnapshot
 import com.owo233.tcqt.host.service.HostAvatarLoader
 import com.owo233.tcqt.ui.component.ActionButton
+import com.owo233.tcqt.ui.component.InlineSegmentedTabs
 import com.owo233.tcqt.ui.component.PreferenceSegment
+import com.owo233.tcqt.ui.component.SearchField
 import com.owo233.tcqt.ui.component.TCQTPanel
-import com.owo233.tcqt.ui.component.UiMetrics
 import com.owo233.tcqt.ui.component.horizontalSafePadding
 import com.owo233.tcqt.ui.settings.model.TextAreaUiState
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
-import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Clear
 import top.yukonga.miuix.kmp.icon.symbol.Report
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
+import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
+import top.yukonga.miuix.kmp.nav.transition.NavRole
 import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import com.owo233.tcqt.ui.component.SymbolIcon as Icon
@@ -125,7 +125,7 @@ internal fun rememberContactPickerState(snackbarHostState: SnackbarHostState): C
 }
 
 @Composable
-internal fun rememberAvatarLoader(state: ContactPickerState): HostAvatarLoader {
+private fun rememberAvatarLoader(state: ContactPickerState): HostAvatarLoader {
     val loader = remember(state) {
         HostAvatarLoader { stableKey, bitmap ->
             state.avatars[stableKey] = bitmap.asImageBitmap()
@@ -142,7 +142,6 @@ internal fun rememberAvatarLoader(state: ContactPickerState): HostAvatarLoader {
 internal fun ContactPickerScreen(
     area: TextAreaUiState,
     state: ContactPickerState,
-    avatarLoader: HostAvatarLoader,
     groupListState: LazyListState,
     friendListState: LazyListState,
     sidePadding: Dp,
@@ -150,17 +149,26 @@ internal fun ContactPickerScreen(
     bottomPadding: Dp,
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
-    query: String,
-    onQueryChange: (String) -> Unit,
     onValueChange: (String) -> Unit,
 ) {
     val selection = remember(area.value) { ContactTargetSelection.parse(area.value) }
+    // Load names immediately, but leave the host decoder and avatar work out of the entry animation.
+    val transition = LocalNavTransitionScope.current
+    var showAvatars by remember { mutableStateOf(false) }
+    if (!showAvatars && transition.role == NavRole.Top && !transition.isRunning) {
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            showAvatars = true
+        }
+    }
+    val avatarLoader = if (showAvatars && state.snapshot != null) rememberAvatarLoader(state) else null
     val groups = state.snapshot?.groups.orEmpty()
     val friends = state.snapshot?.friends.orEmpty()
     val activeType = if (selectedTab == 0) ContactTargetType.GROUP else ContactTargetType.FRIEND
     val activeList = if (activeType == ContactTargetType.GROUP) groups else friends
     val activeListState = if (activeType == ContactTargetType.GROUP) groupListState else friendListState
-    val trimmedQuery = query.trim()
+    val query = rememberTextFieldState()
+    val trimmedQuery = query.text.toString().trim()
     val visible = remember(activeList, trimmedQuery) {
         if (trimmedQuery.isEmpty()) activeList else {
             activeList.filter { contact ->
@@ -184,41 +192,23 @@ internal fun ContactPickerScreen(
                 .fillMaxWidth()
                 .padding(horizontal = sidePadding),
         ) {
-            ContactTypeTabs(
-                groupCount = groups.size,
-                friendCount = friends.size,
-                selectedTab = selectedTab,
-                onSelectTab = onSelectTab,
+            InlineSegmentedTabs(
+                tabs = listOf(
+                    if (groups.isEmpty()) "群聊" else "群聊 (${groups.size})",
+                    if (friends.isEmpty()) "好友" else "好友 (${friends.size})",
+                ),
+                selectedIndex = selectedTab,
+                onSelect = onSelectTab,
             )
 
-            GlassTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                label = if (activeType == ContactTargetType.GROUP) "搜索群名称或群号" else "搜索备注、昵称或 QQ 号",
-                useLabelAsPlaceholder = true,
-                singleLine = true,
-                cornerRadius = 16.dp,
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                leadingIcon = {
-                    Icon(
-                        symbol = MiuixIcons.Symbol.Search,
-                        contentDescription = null,
-                        modifier = Modifier.padding(start = 14.dp, end = 6.dp).size(18.dp),
-                        tint = MiuixTheme.colorScheme.onSurfaceSecondary,
-                    )
+            SearchField(
+                state = query,
+                onQueryChange = {
+                    groupListState.requestScrollToItem(0)
+                    friendListState.requestScrollToItem(0)
                 },
-                trailingIcon = if (query.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(
-                                symbol = MiuixIcons.Symbol.Clear,
-                                contentDescription = "清空搜索",
-                                modifier = Modifier.size(18.dp),
-                                tint = MiuixTheme.colorScheme.onSurfaceSecondary,
-                            )
-                        }
-                    }
-                } else null,
+                label = if (activeType == ContactTargetType.GROUP) "搜索群名称或群号" else "搜索备注、昵称或 QQ 号",
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
             )
 
             Row(
@@ -244,57 +234,12 @@ internal fun ContactPickerScreen(
                     )
                 }
             }
-
-            if (visible.isNotEmpty() || activeSelectedCount > 0) {
-                val buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ActionButton(
-                        modifier = Modifier.weight(1f),
-                        enabled = visible.isNotEmpty() && !allVisibleSelected,
-                        contentPadding = buttonPadding,
-                        onClick = {
-                            val updated = when (activeType) {
-                                ContactTargetType.GROUP -> selection.selectAllGroups(visible.map { it.toSelectedGroup() })
-                                ContactTargetType.FRIEND -> selection.selectAllFriends(visible.map { it.toSelectedFriend() })
-                            }
-                            onValueChange(updated.serialize())
-                        },
-                    ) {
-                        Text("全选", style = MiuixTheme.textStyles.body2)
-                    }
-                    ActionButton(
-                        modifier = Modifier.weight(1f),
-                        enabled = visible.isNotEmpty(),
-                        contentPadding = buttonPadding,
-                        onClick = {
-                            val updated = when (activeType) {
-                                ContactTargetType.GROUP -> selection.invertGroups(visible.map { it.toSelectedGroup() })
-                                ContactTargetType.FRIEND -> selection.invertFriends(visible.map { it.toSelectedFriend() })
-                            }
-                            onValueChange(updated.serialize())
-                        },
-                    ) {
-                        Text("反选", style = MiuixTheme.textStyles.body2)
-                    }
-                    ActionButton(
-                        modifier = Modifier.weight(1f),
-                        enabled = activeSelectedCount > 0,
-                        contentPadding = buttonPadding,
-                        onClick = { onValueChange(selection.clearType(activeType).serialize()) },
-                    ) {
-                        Text("清空", style = MiuixTheme.textStyles.body2)
-                    }
-                }
-            }
         }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().overScrollVertical(),
+                overscrollEffect = null,
                 state = activeListState,
                 contentPadding = PaddingValues(
                     start = sidePadding,
@@ -303,6 +248,53 @@ internal fun ContactPickerScreen(
                     bottom = bottomPadding + 24.dp,
                 ),
             ) {
+                if (visible.isNotEmpty() || activeSelectedCount > 0) {
+                    item(key = "contact_actions") {
+                        val buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ActionButton(
+                                modifier = Modifier.weight(1f),
+                                enabled = visible.isNotEmpty() && !allVisibleSelected,
+                                contentPadding = buttonPadding,
+                                onClick = {
+                                    val updated = when (activeType) {
+                                        ContactTargetType.GROUP -> selection.selectAllGroups(visible.map { it.toSelectedGroup() })
+                                        ContactTargetType.FRIEND -> selection.selectAllFriends(visible.map { it.toSelectedFriend() })
+                                    }
+                                    onValueChange(updated.serialize())
+                                },
+                            ) {
+                                Text("全选", style = MiuixTheme.textStyles.body2)
+                            }
+                            ActionButton(
+                                modifier = Modifier.weight(1f),
+                                enabled = visible.isNotEmpty(),
+                                contentPadding = buttonPadding,
+                                onClick = {
+                                    val updated = when (activeType) {
+                                        ContactTargetType.GROUP -> selection.invertGroups(visible.map { it.toSelectedGroup() })
+                                        ContactTargetType.FRIEND -> selection.invertFriends(visible.map { it.toSelectedFriend() })
+                                    }
+                                    onValueChange(updated.serialize())
+                                },
+                            ) {
+                                Text("反选", style = MiuixTheme.textStyles.body2)
+                            }
+                            ActionButton(
+                                modifier = Modifier.weight(1f),
+                                enabled = activeSelectedCount > 0,
+                                contentPadding = buttonPadding,
+                                onClick = { onValueChange(selection.clearType(activeType).serialize()) },
+                            ) {
+                                Text("清空", style = MiuixTheme.textStyles.body2)
+                            }
+                        }
+                    }
+                }
                 when {
                     state.loading && state.snapshot == null -> {
                         item(key = "contact_picker_loading") {
@@ -341,7 +333,7 @@ internal fun ContactPickerScreen(
                                         style = MiuixTheme.textStyles.body2,
                                         color = MiuixTheme.colorScheme.onSurfaceSecondary,
                                     )
-                                    ActionButton(primary = true, onClick = { state.reloadToken++ }) {
+                                    ActionButton(role = GlassDialogButtonRole.Primary, onClick = { state.reloadToken++ }) {
                                         Text("重试")
                                     }
                                 }
@@ -360,11 +352,15 @@ internal fun ContactPickerScreen(
                         }
                     }
                     else -> {
-                        itemsIndexed(visible, key = { _, contact -> contact.stableKey }) { index, contact ->
+                        itemsIndexed(
+                            visible,
+                            key = { _, contact -> contact.stableKey },
+                            contentType = { _, _ -> "contact" },
+                        ) { index, contact ->
                             val checked = selection.contains(contact.type, contact.targetKey)
                             val avatar = state.avatars[contact.stableKey]
-                            LaunchedEffect(contact.stableKey) {
-                                if (state.avatars[contact.stableKey] == null) {
+                            if (avatar == null && avatarLoader != null) {
+                                LaunchedEffect(contact.stableKey, avatarLoader) {
                                     avatarLoader.request(contact)?.let { bitmap ->
                                         state.avatars[contact.stableKey] = bitmap.asImageBitmap()
                                     }
@@ -403,45 +399,6 @@ internal fun ContactPickerScreen(
 }
 
 @Composable
-private fun ContactTypeTabs(
-    groupCount: Int,
-    friendCount: Int,
-    selectedTab: Int,
-    onSelectTab: (Int) -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    val backdrop = rememberLayerBackdrop()
-    val height = with(LocalDensity.current) { MiuixTheme.textStyles.body1.fontSize.toDp() } + 24.dp
-    val tabs = listOf(
-        if (groupCount > 0) "群聊 ($groupCount)" else "群聊",
-        if (friendCount > 0) "好友 ($friendCount)" else "好友",
-    )
-    Box(Modifier.fillMaxWidth()) {
-        Box(
-            Modifier.matchParentSize().squircleClip(UiMetrics.CardRadius).layerBackdrop(backdrop)
-                .background(colors.surfaceContainer)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            colors.secondaryContainer,
-                            colors.surfaceContainer,
-                            colors.primary.copy(alpha = 0.10f),
-                        )
-                    )
-                ),
-        )
-        GlassSegmentedTabRow(
-            tabs = tabs,
-            selectedIndex = selectedTab.coerceIn(0, 1),
-            onSelect = onSelectTab,
-            backdrop = backdrop,
-            modifier = Modifier.fillMaxWidth().padding(6.dp),
-            height = maxOf(44.dp, height),
-        )
-    }
-}
-
-@Composable
 private fun ContactRow(
     contact: AccountContactItem,
     avatar: ImageBitmap?,
@@ -456,19 +413,21 @@ private fun ContactRow(
         contact.accountId
     }
     BasicComponent(
+        modifier = Modifier.semantics { toggleableState = ToggleableState(checked) },
+        role = Role.Checkbox,
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         onClick = onToggle,
         startAction = {
             ContactAvatar(
                 bitmap = avatar,
                 label = contact.displayName,
-                modifier = Modifier.padding(end = 12.dp),
+                modifier = Modifier.padding(end = 4.dp),
             )
         },
         endActions = {
             Checkbox(
-                state = if (checked) ToggleableState.On else ToggleableState.Off,
-                onClick = onToggle,
+                checked = checked,
+                onCheckedChange = null,
             )
         },
     ) {
