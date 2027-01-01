@@ -89,6 +89,7 @@ class BooleanSetting(
  * @param isPngIcon 使用 PNG 选择器，值为内嵌 PNG 的 Base64，空值使用默认图标
  * @param isColor 使用颜色轮盘选择器，值为 `#RRGGBB`
  * @param isContactPicker 使用通用的群聊/好友选择器，值为规范化的 `g:<群号>,f:<uid>` 列表
+ * @param contactType 限制选择器的联系人类型；null 表示同时显示群聊与好友
  */
 class StringSetting(
     override val key: String,
@@ -102,6 +103,7 @@ class StringSetting(
     val isColor: Boolean = false,
     val isContactPicker: Boolean = false,
     val validateBackup: ((String) -> Unit)? = null,
+    val contactType: ContactTargetType? = null,
 ) : Setting<String>()
 
 /**

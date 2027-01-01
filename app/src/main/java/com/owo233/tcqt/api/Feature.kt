@@ -5,6 +5,7 @@ import com.owo233.tcqt.core.action.ActionProcess
 import com.owo233.tcqt.core.action.ActionSpec
 import com.owo233.tcqt.core.action.ActionUiType
 import com.owo233.tcqt.core.action.FeatureSection
+import com.owo233.tcqt.core.config.ContactTargetType
 import com.owo233.tcqt.core.config.Setting
 
 /**
@@ -203,14 +204,16 @@ abstract class Feature(
         StringOption(key, settingKey, name, "", "", "", isPngIcon = true)
     )
 
-    /** 通用的群聊与好友选择器，存储为规范化的 `g:<群号>,f:<uid>` 列表。 */
+    /** 通用联系人选择器；[contactType] 为空时同时显示群聊与好友。 */
     protected fun contactPickerOption(
         settingKey: String,
         name: String,
         desc: String = "",
         isHide: Boolean = false,
+        contactType: ContactTargetType? = null,
     ): StringOption = register(
-        StringOption(key, settingKey, name, "", desc, "", isHide, isContactPicker = true)
+        StringOption(key, settingKey, name, "", desc, "", isHide,
+            isContactPicker = true, contactType = contactType)
     )
 
     private fun <O : Option<*>> register(option: O): O {

@@ -169,7 +169,9 @@ internal fun SettingScreen(
         isErrorOverviewActive -> "运行异常"
         else -> viewModel.categoryTitle(route.key)
     }
-    val contactPickerState = if (contactPicker != null) rememberContactPickerState(snackbarHostState) else null
+    val contactPickerState = if (contactPicker != null) {
+        rememberContactPickerState(snackbarHostState, contactPicker.contactType)
+    } else null
     var contactPickerTab by rememberSaveable(route.key) { mutableIntStateOf(0) }
 
     var showGroupCode by rememberSaveable { mutableStateOf(false) }

@@ -60,6 +60,7 @@ internal object FeatureCatalog {
                         isPngIcon = s.isPngIcon,
                         isColor = s.isColor,
                         isContactPicker = s.isContactPicker,
+                        contactType = s.contactType,
                     )
                 }
 

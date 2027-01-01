@@ -2,9 +2,11 @@ package com.owo233.tcqt.baseline
 
 import com.owo233.tcqt.core.action.ActionSpec
 import com.owo233.tcqt.core.config.BooleanSetting
+import com.owo233.tcqt.core.config.ContactTargetType
 import com.owo233.tcqt.generated.GeneratedActionList
 import com.owo233.tcqt.ui.settings.FeatureCatalog
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -58,6 +60,15 @@ class RuntimeSettingsRegistrationTest {
         val antiRecall = FeatureCatalog.getAllFeatures().single { it.key == "msg_anti_recall" }
         val targets = antiRecall.textAreas.single { it.key == "msg_anti_recall.targets" }
         assertTrue(targets.isContactPicker, "联系人选择器配置不能渲染成普通文本输入框")
+        assertEquals(null, targets.contactType, "防撤回仍需同时支持群聊与好友")
+    }
+
+    @Test
+    fun `DIY 名片复用联系人选择器并将好友类型传递到目录`() {
+        val feature = FeatureCatalog.getAllFeatures().single { it.key == "block_diy_profile_card" }
+        val targets = feature.textAreas.single { it.key == "block_diy_profile_card.targets" }
+        assertTrue(targets.isContactPicker)
+        assertEquals(ContactTargetType.FRIEND, targets.contactType)
     }
 
     @Test

@@ -98,9 +98,12 @@ internal class ContactPickerState {
 }
 
 @Composable
-internal fun rememberContactPickerState(snackbarHostState: SnackbarHostState): ContactPickerState {
+internal fun rememberContactPickerState(
+    snackbarHostState: SnackbarHostState,
+    contactType: ContactTargetType? = null,
+): ContactPickerState {
     val state = remember { ContactPickerState() }
-    LaunchedEffect(state.reloadToken) {
+    LaunchedEffect(state.reloadToken, contactType) {
         val isManualRefresh = state.reloadToken > 0
         state.loading = true
         state.error = null
@@ -110,7 +113,12 @@ internal fun rememberContactPickerState(snackbarHostState: SnackbarHostState): C
             state.snapshot = loaded
             state.loading = false
             if (isManualRefresh) {
-                snackbarHostState.showSnackbar("已刷新：${loaded.groups.size} 个群聊、${loaded.friends.size} 位好友")
+                val summary = when (contactType) {
+                    ContactTargetType.GROUP -> "${loaded.groups.size} 个群聊"
+                    ContactTargetType.FRIEND -> "${loaded.friends.size} 位好友"
+                    null -> "${loaded.groups.size} 个群聊、${loaded.friends.size} 位好友"
+                }
+                snackbarHostState.showSnackbar("已刷新：$summary")
             }
         }.onFailure { failure ->
             val message = failure.message?.takeIf(String::isNotBlank) ?: "读取群聊和好友列表失败"
@@ -164,7 +172,7 @@ internal fun ContactPickerScreen(
     val avatarLoader = if (showAvatars && state.snapshot != null) rememberAvatarLoader(state) else null
     val groups = state.snapshot?.groups.orEmpty()
     val friends = state.snapshot?.friends.orEmpty()
-    val activeType = if (selectedTab == 0) ContactTargetType.GROUP else ContactTargetType.FRIEND
+    val activeType = area.contactType ?: if (selectedTab == 0) ContactTargetType.GROUP else ContactTargetType.FRIEND
     val activeList = if (activeType == ContactTargetType.GROUP) groups else friends
     val activeListState = if (activeType == ContactTargetType.GROUP) groupListState else friendListState
     val query = rememberTextFieldState()
@@ -192,14 +200,16 @@ internal fun ContactPickerScreen(
                 .fillMaxWidth()
                 .padding(horizontal = sidePadding),
         ) {
-            InlineSegmentedTabs(
-                tabs = listOf(
-                    if (groups.isEmpty()) "群聊" else "群聊 (${groups.size})",
-                    if (friends.isEmpty()) "好友" else "好友 (${friends.size})",
-                ),
-                selectedIndex = selectedTab,
-                onSelect = onSelectTab,
-            )
+            if (area.contactType == null) {
+                InlineSegmentedTabs(
+                    tabs = listOf(
+                        if (groups.isEmpty()) "群聊" else "群聊 (${groups.size})",
+                        if (friends.isEmpty()) "好友" else "好友 (${friends.size})",
+                    ),
+                    selectedIndex = selectedTab,
+                    onSelect = onSelectTab,
+                )
+            }
 
             SearchField(
                 state = query,
@@ -306,7 +316,7 @@ internal fun ContactPickerScreen(
                                 ) {
                                     CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
                                     Text(
-                                        text = "正在加载当前账号的群聊与好友...",
+                                        text = "正在加载联系人...",
                                         style = MiuixTheme.textStyles.body2,
                                         color = MiuixTheme.colorScheme.onSurfaceSecondary,
                                     )

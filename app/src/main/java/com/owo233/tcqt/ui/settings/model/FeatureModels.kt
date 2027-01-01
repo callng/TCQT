@@ -3,6 +3,7 @@ package com.owo233.tcqt.ui.settings.model
 import androidx.compose.runtime.Immutable
 import com.owo233.tcqt.core.action.ActionUiType
 import com.owo233.tcqt.core.action.FeatureSection
+import com.owo233.tcqt.core.config.ContactTargetType
 import com.owo233.tcqt.ui.settings.FeatureCatalog
 
 @Immutable
@@ -55,6 +56,7 @@ data class TextAreaUiState(
     val isPngIcon: Boolean = false,
     val isColor: Boolean = false,
     val isContactPicker: Boolean = false,
+    val contactType: ContactTargetType? = null,
 )
 
 @Immutable
@@ -65,6 +67,7 @@ data class TextAreaField(
     val isPngIcon: Boolean = false,
     val isColor: Boolean = false,
     val isContactPicker: Boolean = false,
+    val contactType: ContactTargetType? = null,
 )
 
 @Immutable

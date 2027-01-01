@@ -374,6 +374,7 @@ class SettingViewModel : ViewModel() {
         isPngIcon = field.isPngIcon,
         isColor = field.isColor,
         isContactPicker = field.isContactPicker,
+        contactType = field.contactType,
     )
 
     internal fun currentSliderValue(field: FeatureSliderField) =

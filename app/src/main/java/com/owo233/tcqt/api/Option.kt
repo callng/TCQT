@@ -1,6 +1,7 @@
 package com.owo233.tcqt.api
 
 import com.owo233.tcqt.core.config.BooleanSetting
+import com.owo233.tcqt.core.config.ContactTargetType
 import com.owo233.tcqt.core.config.IntSetting
 import com.owo233.tcqt.core.config.IntSliderSetting
 import com.owo233.tcqt.core.config.MultiIntSetting
@@ -181,6 +182,7 @@ class StringOption internal constructor(
     val isPngIcon: Boolean = false,
     val isColor: Boolean = false,
     val isContactPicker: Boolean = false,
+    val contactType: ContactTargetType? = null,
     private val validateBackup: ((String) -> Unit)? = null,
 ) : Option<String>() {
 
@@ -199,6 +201,7 @@ class StringOption internal constructor(
         StringSetting(
             key, name, defaultValue, desc, placeholder,
             isHide = isHide, isPngIcon = isPngIcon, isColor = isColor, isContactPicker = isContactPicker,
+            contactType = contactType,
             validateBackup = validateBackup,
         )
 }
