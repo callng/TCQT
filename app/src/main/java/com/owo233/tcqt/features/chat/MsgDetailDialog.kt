@@ -41,7 +41,7 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -149,7 +149,7 @@ internal fun MsgDetailContent(
                     }
                     GlassIconButton(onClick = onDismiss, size = 48.dp, surfaceAlpha = 0f, shadow = null) {
                         Icon(
-                            symbol = MiuixIcons.Symbol.Close1,
+                            symbol = MiuixIcons.Symbol.Close,
                             contentDescription = "关闭",
                             modifier = Modifier.size(28.dp),
                             tint = MiuixTheme.colorScheme.onSurfaceSecondary,

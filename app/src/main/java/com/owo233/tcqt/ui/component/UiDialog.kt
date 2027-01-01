@@ -24,7 +24,6 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
-import top.yukonga.miuix.kmp.glass.GlassDialogButtonDefaults
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -37,7 +36,7 @@ fun ActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    contentPadding: PaddingValues = GlassDialogButtonDefaults.InsideMargin,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp),
     role: GlassDialogButtonRole = LocalActionRole.current,
     content: @Composable RowScope.() -> Unit,
 ) {
@@ -57,7 +56,13 @@ fun SecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
-) = GlassDialogButton(onClick = onClick, modifier = modifier, enabled = enabled, content = content)
+) = ActionButton(
+    onClick = onClick,
+    modifier = modifier,
+    enabled = enabled,
+    role = GlassDialogButtonRole.Normal,
+    content = content,
+)
 
 /** A null dismissal callback keeps the dialog open until a button closes it. */
 @Composable

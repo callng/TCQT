@@ -1,6 +1,6 @@
 # TCQT 界面规范
 
-本规范以 TCQT 的实际入口、宿主环境和 Miuix **0.9.5-rc07** 为准。
+本规范以 TCQT 的实际入口、宿主环境和 Miuix **0.9.5-rc08** 为准。
 
 ## 范围与目标
 
@@ -185,7 +185,8 @@ KernelSU WebUI 显式启用 `enableEdgeToEdge(true)`，保持系统栏可见，�
 - 表单用 `DialogForm`：最大内容高度 560dp、内边距 24dp、正文滚动、按钮固定。
   宿主弹窗最大宽度 560dp，Miuix 负责窄屏底部呈现和宽屏居中。
 - 操作顺序是取消在前、确认在后；三操作表单可用“恢复 / 取消 / 保存”。
-  同行按钮等权，间距 12dp。确认使用主色，取消使用中性色；敏感复制等操作可用错误色。
+  同行按钮等权，间距 12dp，操作按钮默认水平内边距 16dp，避免窄屏短标签被多余留白挤换行。
+  确认使用主色，取消使用中性色；敏感复制等操作可用错误色。
 - 输入无效时保留弹窗和原输入，在输入旁显示原因。只有校验成功才关闭并执行回调。
   不要把“应用主题”“选择备份目录”等重要能力只藏在长按里。
 - `dismiss()` 仅请求关闭；Miuix 的 `onDismissFinished` 调用 `dismissImmediately()` 释放窗口。
@@ -255,4 +256,4 @@ Android 12 及以上版本可单独传入 `--ez benchmarkTabs true`，预览会�
 需要切换应用设置、主题或操作 UI 状态时由用户手动完成；安装、启动预览、截图和日志采集由工具执行。
 
 Glass、Symbol、Nav、Material、LayerBackdrop、Preference 及 Android 版本保护实现均已对照
-[`v0.9.5-rc07` 标签源码](https://github.com/compose-miuix-ui/miuix/tree/b461048b56b03983076a7c86d242410c8a1d3553)核对。
+[`v0.9.5-rc08` 标签源码](https://github.com/compose-miuix-ui/miuix/tree/14a5fe7c8f897f65f3041bc3348b19a1b7fc89cd)核对。

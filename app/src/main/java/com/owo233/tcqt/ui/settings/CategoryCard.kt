@@ -41,7 +41,7 @@ import top.yukonga.miuix.kmp.icon.symbol.MoreCircle
 import top.yukonga.miuix.kmp.icon.symbol.Notifications
 import top.yukonga.miuix.kmp.icon.symbol.Report
 import top.yukonga.miuix.kmp.icon.symbol.Settings
-import top.yukonga.miuix.kmp.icon.symbol.Toolbox
+import top.yukonga.miuix.kmp.icon.symbol.VoiceToolbox
 import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -87,7 +87,7 @@ internal fun CategoryCard(
                 "菜单" -> MiuixIcons.Symbol.Menu
                 "外观" -> MiuixIcons.Symbol.MagicWand
                 "净化" -> MiuixIcons.Symbol.Cleanup
-                "高级" -> MiuixIcons.Symbol.Toolbox
+                "高级" -> MiuixIcons.Symbol.VoiceToolbox
                 "通知" -> MiuixIcons.Symbol.Notifications
                 "杂项" -> MiuixIcons.Symbol.MoreCircle
                 "调试" -> MiuixIcons.Symbol.Report

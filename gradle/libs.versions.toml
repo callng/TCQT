@@ -11,7 +11,7 @@ androidx-constraintlayout = "2.2.2"
 compose-bom = "2026.12.00"
 activity-compose = "1.13.1"
 lifecycle = "2.11.1"
-miuix = "0.9.5-rc07"
+miuix = "0.9.5-rc08"
 kyant0-backdrop = "2.0.2"
 kyant0-shapes = "1.2.1"
 

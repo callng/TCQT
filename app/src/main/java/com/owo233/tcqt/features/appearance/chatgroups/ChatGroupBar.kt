@@ -78,7 +78,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.Messages
 import top.yukonga.miuix.kmp.icon.symbol.Ok
-import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.icon.symbol.Sort
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.squircle.squircleSurface
@@ -467,7 +467,7 @@ private fun ChatGroupChip(
             action = null
         }) {
             ListPopupColumn {
-                FolderMenuItem("重新排序", MiuixIcons.Symbol.Sort1) { action = onReorder; menu = false }
+                FolderMenuItem("重新排序", MiuixIcons.Symbol.Sort) { action = onReorder; menu = false }
                 FolderMenuItem("编辑文件夹", MiuixIcons.Symbol.Edit) { action = onEdit; menu = false }
                 if (tab.hasUnread) {
                     FolderMenuItem("全部标记为已读", MiuixIcons.Symbol.Messages) { action = onMarkRead; menu = false }

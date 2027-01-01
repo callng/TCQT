@@ -82,9 +82,9 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationRailDefaults
 import top.yukonga.miuix.kmp.glass.GlassNavigationRailState
 import top.yukonga.miuix.kmp.glass.rememberGlassNavigationRailState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.AppSettings
 import top.yukonga.miuix.kmp.icon.symbol.GridView
 import top.yukonga.miuix.kmp.icon.symbol.InfoFill
+import top.yukonga.miuix.kmp.icon.symbol.SettingsFill
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 import top.yukonga.miuix.kmp.nav.core.NavBackStack
 import top.yukonga.miuix.kmp.nav.core.NavCornerClipMode
@@ -191,7 +191,7 @@ internal fun SettingsNavigation(
         SettingsTab.entries.map {
             when (it) {
                 SettingsTab.Features -> GlassNavigationItem(MiuixIcons.Symbol.GridView.toImageVector(), "功能")
-                SettingsTab.General -> GlassNavigationItem(MiuixIcons.Symbol.AppSettings.toImageVector(), "通用")
+                SettingsTab.General -> GlassNavigationItem(MiuixIcons.Symbol.SettingsFill.toImageVector(), "通用")
                 SettingsTab.About -> GlassNavigationItem(MiuixIcons.Symbol.InfoFill.toImageVector(), "关于")
             }
         }
